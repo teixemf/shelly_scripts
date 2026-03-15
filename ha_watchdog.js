@@ -31,12 +31,14 @@
 // CONFIGURAÇÃO INICIAL
 // ========================================
 
+// const ha_token = <HA_TOKEN>;
+// const ha_port = <HA_PORT>;
+// const ha_domain = <HA_TOKEN>;
+const ha_url = `http://${ha_domain}:${ha_port}/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state`;
 let online_status = 0;
-// let ha_url = <ha_url>
-// let ha_token = <HA_TOKEN>;
-let http_timeout = 1;
-let check_interval = 5 * 60;
-let offline_check_interval = 30;
+const http_timeout = 1;
+const check_interval = 5 * 60;
+const offline_check_interval = 30;
 let atimer = null;
 let retry_count = 0;
 let is_processing = false;
@@ -44,8 +46,8 @@ let pending_state = null;
 let last_processed_state = null;
 let zigbee_initializing = false;
 let current_mode = "unknown";
-let command_process_time = 1500;
-let zigbee_init_time = 3000;
+const command_process_time = 1500;
+const zigbee_init_time = 3000;
 let online_check_callback = null;
 let offline_mode_since = 0;
 
