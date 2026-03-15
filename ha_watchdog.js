@@ -1,0 +1,269 @@
+// ========================================
+// SHELLY SMART SWITCH FALLBACK SYSTEM
+// ========================================
+// 
+// OBJETIVO:
+// Este script permite que um interruptor físico controle uma luz inteligente
+// Zigbee de forma híbrida:
+// 
+// - MODO ONLINE (HA disponível):
+//   └─ Interruptor envia eventos para o Home Assistant
+//   └─ HA executa automações (permite lógica complexa, ajustes de brilho, etc)
+//   └─ Luz permanece sempre alimentada
+// 
+// - MODO OFFLINE (HA indisponível):
+//   └─ Interruptor corta/restaura alimentação física diretamente
+//   └─ Luz funciona como lâmpada tradicional
+//   └─ Garante controlo sempre funcional mesmo sem rede/servidor
+// 
+// FUNCIONAMENTO:
+// 1. Verifica estado do HA + Zigbee2MQTT a cada 5 minutos (online) ou 30s (offline)
+// 2. Ao pressionar interruptor, verifica estado imediatamente
+// 3. Se falhar 1x, faz retry após 2s (evita falsos positivos)
+// 4. Muda automaticamente entre modo online/offline conforme disponibilidade
+// 5. Throttling inteligente: processa sempre o último estado desejado
+// 6. Gestão especial para inicialização Zigbee (~1.5-2s após restauro de alimentação)
+//
+// ========================================
+
+
+// ========================================
+// CONFIGURAÇÃO INICIAL
+// ========================================
+
+let online_status = 0;
+// let ha_url = <ha_url>
+// let ha_token = <HA_TOKEN>;
+let http_timeout = 1;
+let check_interval = 5 * 60;
+let offline_check_interval = 30;
+let atimer = null;
+let retry_count = 0;
+let is_processing = false;
+let pending_state = null;
+let last_processed_state = null;
+let zigbee_initializing = false;
+let current_mode = "unknown";
+let command_process_time = 1500;
+let zigbee_init_time = 3000;
+let online_check_callback = null;
+let offline_mode_since = 0;
+
+
+// ========================================
+// FUNÇÃO QUE PROCESSA A RESPOSTA HTTP
+// ========================================
+
+function processHttpResponse(result, error_code, error) {
+   let old_status = online_status;
+   
+   if (error_code !== 0) {
+      online_status = 0;
+      print("❌ Home Assistant OFFLINE - Connection error: " + error_code);
+      
+   } else if (result && result.code === 200) {
+      try {
+         let response = JSON.parse(result.body);
+         
+         if (response.state === "on") {
+            online_status = 1;
+            print("✅ ONLINE - HA e Zigbee2MQTT conectados");
+         } else {
+            online_status = 0;
+            print("⚠️  HA online mas Zigbee2MQTT desconectado");
+         }
+         
+      } catch (e) {
+         online_status = 0;
+         print("❌ Erro ao processar resposta JSON");
+      }
+      
+   } else if (result && result.code === 401) {
+      online_status = 0;
+      print("❌ Token de autenticacao invalido");
+      
+   } else {
+      online_status = 0;
+      print("❌ Resposta HTTP inesperada: " + (result ? result.code : "null"));
+   }
+   
+   // Retry logic
+   if (online_status === 0 && retry_count === 0) {
+      retry_count = 1;
+      print("🔄 Tentando novamente em 2s...");
+      Timer.set(2000, false, do_online_check);
+      return;
+   }
+   
+   retry_count = 0;
+   
+   if (old_status !== online_status) {
+      print("🔄 Estado mudou: " + old_status + " -> " + online_status);
+      updateTimer();
+   }
+   
+   if (online_check_callback !== null) {
+      let callback = online_check_callback;
+      online_check_callback = null;
+      callback();
+   }
+}
+
+
+// ========================================
+// FUNÇÃO QUE FAZ A VERIFICAÇÃO ONLINE
+// ========================================
+
+function do_online_check(callback){
+   if (callback) {
+      online_check_callback = callback;
+   }
+   
+   Shelly.call("HTTP.Request", {
+      method: "GET",
+      url: ha_url, 
+      timeout: http_timeout,
+      headers: {
+         "Authorization": "Bearer " + ha_token
+      }
+   }, processHttpResponse);
+}
+
+
+// ========================================
+// FUNÇÃO QUE ATUALIZA O TIMER
+// ========================================
+
+function updateTimer() {
+   if (atimer) {
+      Timer.clear(atimer);
+   }
+   
+   let interval = (online_status === 1) ? check_interval : offline_check_interval;
+   atimer = Timer.set(1000 * interval, true, do_online_check);
+   
+   print("⏰ Timer atualizado: verificar a cada " + interval + "s");
+}
+
+
+// ========================================
+// FUNÇÃO QUE PROCESSA UM COMANDO
+// ========================================
+
+function processCommand(state) {
+   is_processing = true;
+   
+   print("▶️  NOVO COMANDO DO INTERRUPTOR");
+   
+   do_online_check(function() {
+      
+      print("📡 Verificacao concluida - Estado: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
+      
+      if (online_status === 0) {
+         // MODO OFFLINE
+         print("⚙️  Configurando modo OFFLINE (flip - controlo direto)");
+         
+         Shelly.call("Switch.SetConfig", {
+            'id': 0, 
+            config: {
+               "in_mode": "flip",
+               "initial_state": "off"
+            }
+         });
+         
+         // Bloqueia comandos APENAS na primeira transicao para offline
+         // Isto protege o caso onde a luz estava ligada e perdemos HA
+         if (current_mode !== "offline") {
+            print("📍 Primeira vez em modo offline - bloqueando " + 
+                  (zigbee_init_time/1000) + "s por seguranca");
+            print("   (luz pode estar ligada e Zigbee a inicializar)");
+            zigbee_initializing = true;
+            offline_mode_since = Date.now();
+            
+            Timer.set(zigbee_init_time, false, function() {
+               zigbee_initializing = false;
+               print("✅ Bloqueio de seguranca terminado - pronto para comandos");
+            });
+         }
+         
+         current_mode = "offline";
+         
+      } else {
+         // MODO ONLINE
+         print("⚙️  Configurando modo ONLINE (detached - HA controla)");
+         
+         Shelly.call("Switch.Set", {'id': 0, "on": true});
+         Shelly.call("Switch.SetConfig", {
+            'id': 0, 
+            config: {
+               "in_mode": "detached",
+               "initial_state": "on"
+            }
+         });
+         
+         current_mode = "online";
+         offline_mode_since = 0;
+      }
+      
+      last_processed_state = state;
+      
+      Timer.set(command_process_time, false, function() {
+         is_processing = false;
+         
+         if (pending_state !== null && pending_state !== last_processed_state) {
+            print("--------------------------------------------------------------");
+            print("🔄 Processando comando pendente");
+            print("--------------------------------------------------------------");
+            let state_to_process = pending_state;
+            pending_state = null;
+            processCommand(state_to_process);
+         } else {
+            pending_state = null;
+            print("✅ COMANDO CONCLUIDO - Sistema pronto");
+            print("==============================================================");
+            print("");
+         }
+      });
+   });
+}
+
+
+// ========================================
+// EVENT HANDLER DO INTERRUPTOR
+// ========================================
+
+Shelly.addEventHandler(function(e) {
+   if (e.component === "input:0") {
+      
+      let current_state = e.info.state;
+      
+      if (zigbee_initializing) {
+         print("⏳ IGNORADO - Luz Zigbee a inicializar (aguarde)");
+         return;
+      }
+      
+      if (is_processing) {
+         pending_state = current_state;
+         print("📝 Comando em espera: " + (current_state ? "ON" : "OFF"));
+         return;
+      }
+      
+      if (current_state === last_processed_state) {
+         print("🔁 IGNORADO - Estado duplicado");
+         return;
+      }
+      
+      processCommand(current_state);
+   }
+});
+
+
+// ========================================
+// INICIALIZAÇÃO
+// ========================================
+
+print("🚀 SMART SWITCH FALLBACK - Sistema Inicializado");
+print("==============================================================");
+
+do_online_check();
+updateTimer();
