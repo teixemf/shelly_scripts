@@ -1,0 +1,40 @@
+{
+  "todo-tree.general.tags": [
+    "TODO(P0)",
+    "TODO(P1)",
+    "TODO(P2)"
+  ],
+  "todo-tree.general.statusBar": "tags",
+  "todo-tree.general.showActivityBarBadge": true,
+  "todo-tree.highlights.enabled": true,
+  "todo-tree.highlights.defaultHighlight": {
+    "type": "tag",
+    "gutterIcon": true
+  },
+  "todo-tree.highlights.customHighlight": {
+    "TODO(P0)": {
+      "type": "tag",
+      "icon": "alert",
+      "foreground": "#ffffff",
+      "background": "#c62828",
+      "iconColour": "#c62828",
+      "gutterIcon": true
+    },
+    "TODO(P1)": {
+      "type": "tag",
+      "icon": "warning",
+      "foreground": "#1f1f1f",
+      "background": "#ffb300",
+      "iconColour": "#ffb300",
+      "gutterIcon": true
+    },
+    "TODO(P2)": {
+      "type": "tag",
+      "icon": "info",
+      "foreground": "#ffffff",
+      "background": "#1565c0",
+      "iconColour": "#1565c0",
+      "gutterIcon": true
+    }
+  }
+}
