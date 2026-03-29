@@ -14,7 +14,7 @@ Foram definidos dois niveis de validacao:
 - testes locais com simulador do runtime Shelly para validar logica, temporizadores e chamadas RPC
 - testes em hardware para confirmar comportamento fisico, timings reais e UX do clique
 
-O `src/ha_watchdog.js` pode permanecer igual ao script de producao. Nos testes, ele e carregado como texto num `vm` com `Shelly`, `Timer`, `Date.now()` e `print()` simulados.
+O `shelly_scripts/ha_watchdog.js` pode permanecer igual ao script de producao. Nos testes, ele e carregado como texto num `vm` com `Shelly`, `Timer`, `Date.now()` e `print()` simulados.
 
 ## Como correr os testes locais
 
@@ -24,11 +24,9 @@ Os testes foram preparados para `node --test` e usam apenas modulos built-in.
 node --test test/*.test.js
 ```
 
-Nota: neste ambiente nao havia `node` instalado, por isso a estrutura ficou pronta mas nao foi executada aqui.
-
 ## Usar com VS Code Dev Containers
 
-Este repositorio inclui configuracao em [.devcontainer/devcontainer.json](/home/mtex/shelly/.devcontainer/devcontainer.json) e [.devcontainer/Dockerfile](/home/mtex/shelly/.devcontainer/Dockerfile) para abrir o projeto diretamente num container com Node 22, `git` e `ripgrep`.
+Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto diretamente num container com Node 22, `git` e `ripgrep`.
 
 Fluxo recomendado no VS Code:
 
@@ -67,13 +65,14 @@ Se preferires nao usar o VS Code, podes correr os mesmos testes num container ef
 
 ## Ficheiros de teste
 
-- `src/ha_watchdog.js`: script principal de producao, mantido sem adaptacoes para testes
+- `shelly_scripts/ha_watchdog.js`: script principal de producao, mantido sem adaptacoes para testes
 - `test/fake_shelly_runtime.js`: simulador local de `Shelly`, `Timer`, `Date.now()` e `print()`
 - `test/load_ha_watchdog.js`: carrega o script original num `vm` e expoe estado interno so no contexto de teste
 - `test/ha_watchdog.test.js`: cenarios automatizados alinhados com a matriz acima
 - `.devcontainer/`: ambiente de desenvolvimento para abrir o repositorio num container com Node
 - `scripts/test-node.sh`: runner simples para executar os testes quando ja estas dentro do devcontainer
 - `scripts/test-in-docker.sh`: runner para executar os testes num container Node sem instalar Node no host
+- `TESTES_MANUAIS.md`: checklist para validacao em hardware Shelly real
 
 ## Limites conhecidos
 
