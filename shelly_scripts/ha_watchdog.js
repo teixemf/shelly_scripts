@@ -31,26 +31,26 @@
 // CONFIGURAÇÃO INICIAL
 // ========================================
 
-// var ha_token = <HA_TOKEN>;
-// var ha_port = <HA_PORT>;
-// var ha_domain = <HA_DOMAIN>;
+// const ha_token = <HA_TOKEN>;
+// const ha_port = <HA_PORT>;
+// const ha_domain = <HA_DOMAIN>;
 
-var ha_url = "http://" + ha_domain + ":" + ha_port + "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state";
-var online_status = 0;
-var http_timeout = 1;
-var check_interval = 5 * 60;
-var offline_check_interval = 30;
-var atimer = null;
-var retry_count = 0;
-var is_processing = false;
-var pending_state = null;
-var last_processed_state = null;
-var zigbee_initializing = false;
-var current_mode = "unknown";
-var command_process_time = 1500;
-var zigbee_init_time = 3000;
-var online_check_callback = null;
-var offline_mode_since = 0;
+const ha_url = "http://" + ha_domain + ":" + ha_port + "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state";
+let online_status = 0;
+const http_timeout = 1;
+const check_interval = 5 * 60;
+const offline_check_interval = 30;
+let atimer = null;
+let retry_count = 0;
+let is_processing = false;
+let pending_state = null;
+let last_processed_state = null;
+let zigbee_initializing = false;
+let current_mode = "unknown";
+const command_process_time = 1500;
+const zigbee_init_time = 3000;
+let online_check_callback = null;
+let offline_mode_since = 0;
 
 
 // ========================================
@@ -58,7 +58,7 @@ var offline_mode_since = 0;
 // ========================================
 
 function processHttpResponse(result, error_code, error) {
-   var old_status = online_status;
+   const old_status = online_status;
    
    if (error_code !== 0) {
       online_status = 0;
@@ -66,7 +66,7 @@ function processHttpResponse(result, error_code, error) {
       
    } else if (result && result.code === 200) {
       try {
-         var response = JSON.parse(result.body);
+         const response = JSON.parse(result.body);
          
          if (response.state === "on") {
             online_status = 1;
@@ -106,7 +106,7 @@ function processHttpResponse(result, error_code, error) {
    }
    
    if (online_check_callback !== null) {
-      var callback = online_check_callback;
+      const callback = online_check_callback;
       online_check_callback = null;
       callback();
    }
@@ -142,7 +142,7 @@ function updateTimer() {
       Timer.clear(atimer);
    }
    
-   var interval = (online_status === 1) ? check_interval : offline_check_interval;
+   const interval = (online_status === 1) ? check_interval : offline_check_interval;
    atimer = Timer.set(1000 * interval, true, do_online_check);
    
    print("⏰ Timer atualizado: verificar a cada " + interval + "s");
@@ -217,7 +217,7 @@ function processCommand(state) {
             print("--------------------------------------------------------------");
             print("🔄 Processando comando pendente");
             print("--------------------------------------------------------------");
-            var state_to_process = pending_state;
+            const state_to_process = pending_state;
             pending_state = null;
             processCommand(state_to_process);
          } else {
@@ -238,7 +238,7 @@ function processCommand(state) {
 Shelly.addEventHandler(function(e) {
    if (e.component === "input:0") {
       
-      var current_state = e.info.state;
+      const current_state = e.info.state;
       
       if (zigbee_initializing) {
          print("⏳ IGNORADO - Luz Zigbee a inicializar (aguarde)");

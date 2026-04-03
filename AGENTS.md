@@ -28,7 +28,7 @@ Ao alterar este projeto, preservar estas ideias:
 ## Compatibilidade Shelly Script
 
 - Guiar alterações apenas pela documentação Shelly Script Gen2+ versão `1.0`, que descreve um runtime baseado em Espruino modificado.
-- Assumir como suportados os elementos explicitamente documentados em `1.0`, incluindo `let` e `var`, e validar no dispositivo físico quando houver dúvida sobre sintaxe mais moderna não listada de forma clara.
+- Assumir como suportados os elementos explicitamente documentados em `1.0`, incluindo `let` e `var`; `const` aparece em exemplos oficiais, por isso pode ser usado para bindings imutáveis com validação em dispositivo físico quando houver dúvida.
 - Evitar introduzir `Promises`, `async/await`, classes ES6 e código que dependa de hoisting; privilegiar APIs por callback como `Shelly.call()` e `Timer.set()`.
 - Respeitar os limites de recursos documentados: no máximo 5 timers, 5 subscrições de eventos, 5 subscrições de estado e 5 RPC calls por script.
 - Em strings, UTF-8 no ficheiro é aceitável, mas escapes `\u...` não são suportados; usar texto UTF-8 directo ou `\xHH` quando fizer sentido.
