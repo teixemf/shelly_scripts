@@ -38,6 +38,18 @@ Se preferires nao usar o VS Code, podes correr os mesmos testes num container ef
 | AUTO-06 | Implementado | Primeira transicao para offline | Estado inicial online | Clique seguido de falha e retry falhado | Configura `flip`, ativa `zigbee_initializing` e liberta depois do timeout |
 | AUTO-07 | Pendente | Segundo clique em offline | Ja esta em modo offline | Novo clique com HA ainda offline | Idealmente nao volta a fazer `Switch.SetConfig(flip)` |
 
+## Cobertura P0
+
+Mapeamento explicito entre requisitos HWD e evidencias de teste P0 (unitarios AUTO-xx e manuais MAN-xx/HW-xx):
+
+- **HWD-001** -> AUTO-07 + AUTO-09
+- **HWD-002** -> AUTO-10 + AUTO-11
+- **HWD-003** -> AUTO-12 + AUTO-13
+- **HWD-004** -> AUTO-08 + AUTO-14 + AUTO-15
+- **HWD-005** -> AUTO-16 (simulacao parcial) + MAN-03/HW-03 (validacao final)
+
+**Criterio de aceitacao:** “P0 só fechado quando todos AUTO passarem e MAN-03 passar em hardware físico”.
+
 ## Matriz de testes em hardware
 
 | ID | Cenario | Procedimento | Esperado |
