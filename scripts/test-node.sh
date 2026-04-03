@@ -1,4 +1,4 @@
 #!/usr/bin/env sh
 set -eu
 
-node --test test/*.test.js
+node --test tests/specs/*.test.js

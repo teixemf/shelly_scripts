@@ -51,9 +51,9 @@ Se preferires nao usar o VS Code, podes correr os mesmos testes num container ef
 ## Ficheiros de teste
 
 - `shelly_scripts/ha_watchdog.js`: script principal de producao, mantido sem adaptacoes para testes
-- `test/fake_shelly_runtime.js`: simulador local de `Shelly`, `Timer`, `Date.now()` e `print()`
-- `test/load_ha_watchdog.js`: carrega o script original num `vm` e expoe estado interno so no contexto de teste
-- `test/ha_watchdog.test.js`: cenarios automatizados alinhados com a matriz acima
+- `tests/runtime/fake_shelly_runtime.js`: simulador local de `Shelly`, `Timer`, `Date.now()` e `print()`
+- `tests/runtime/load_ha_watchdog.js`: carrega o script original num `vm` no contexto de teste
+- `tests/specs/ha_watchdog.test.js`: cenarios automatizados alinhados com a matriz acima
 - `.devcontainer/`: ambiente de desenvolvimento para abrir o repositorio num container com Node
 - `scripts/test-node.sh`: runner simples para executar os testes quando ja estas dentro do devcontainer
 - `scripts/test-in-docker.sh`: runner para executar os testes num container Node sem instalar Node no host

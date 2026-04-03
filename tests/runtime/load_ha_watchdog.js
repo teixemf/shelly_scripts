@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 function loadHaWatchdog(runtime, config = {}) {
-  const scriptPath = path.resolve(__dirname, '../shelly_scripts/ha_watchdog.js');
+  const scriptPath = path.resolve(__dirname, '../../shelly_scripts/ha_watchdog.js');
   const source = fs.readFileSync(scriptPath, 'utf8');
 
   const context = vm.createContext({

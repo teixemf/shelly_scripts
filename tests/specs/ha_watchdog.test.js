@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createFakeRuntime } = require('./fake_shelly_runtime');
-const { loadHaWatchdog } = require('./load_ha_watchdog');
+const { createFakeRuntime } = require('../runtime/fake_shelly_runtime');
+const { loadHaWatchdog } = require('../runtime/load_ha_watchdog');
 
 function countCalls(runtime, method) {
   return runtime.shellyCalls.filter((c) => c.method === method).length;

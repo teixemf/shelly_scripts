@@ -11,20 +11,14 @@ O objetivo e preservar uma boa experiencia smart sem perder funcionamento local 
 
 Para detalhes completos sobre estrategia, matriz e validacao em hardware, consulta o documento `TESTES.md`.
 
-### Testes locais (Node)
+A forma mais simples de os correr e com:
 
 ```bash
-node --test test/*.test.js
+make test
 ```
 
-### No Dev Container
+Esse alvo tenta primeiro usar um Node local compativel com `node --test`; se nao existir, ou se a versao for insuficiente, faz fallback automatico para Docker com Node 22
 
-```bash
-./scripts/test-node.sh
-```
+## Dev Container
 
-### Sem instalar Node no host (Docker)
-
-```bash
-./scripts/test-in-docker.sh
-```
+Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto num container com Node 22, `git` e `ripgrep`.
