@@ -9,6 +9,14 @@ Foram definidos dois niveis de validacao:
 
 O `shelly_scripts/ha_watchdog.js` pode permanecer igual ao script de producao. Nos testes, ele e carregado como texto num `vm` com `Shelly`, `Timer`, `Date.now()` e `print()` simulados.
 
+## Contrato atual da suite
+
+Esta suite passa a servir como contrato do comportamento desejado para as correcoes P0.
+
+- `Regressao base`: comportamento estavel que deve continuar a funcionar
+- `Alvo P0`: comportamento esperado apos as correcoes, mesmo que hoje algum teste ainda falhe
+- `Manual obrigatorio`: comportamento que continua a exigir validacao em Shelly fisico
+
 ## Usar com VS Code Dev Containers
 
 Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto diretamente num container com Node 22, `git` e `ripgrep`.
@@ -28,25 +36,39 @@ Se preferires nao usar o VS Code, podes correr os mesmos testes num container ef
 
 ## Matriz de testes automatizaveis
 
-| ID | Estado | Cenario | Setup | Acao | Esperado |
-| --- | --- | --- | --- | --- | --- |
-| AUTO-01 | Implementado | Arranque do script | Script carrega no runtime fake | Avaliar o ficheiro | Faz um `HTTP.Request` inicial e agenda timer recorrente de 30s |
-| AUTO-02 | Implementado | Clique com sistema online | Resposta HTTP `200` com `state=on` | Clique no interruptor | Faz `Switch.Set(on=true)` e `Switch.SetConfig(detached)` |
-| AUTO-03 | Implementado | Falha HTTP com retry | Estado inicial online | Clique e falha HTTP | Aguarda 2s, repete check e so depois entra em offline |
-| AUTO-04 | Implementado | Evento duplicado | Ultimo estado ja processado igual ao novo | Novo evento com o mesmo estado | Ignora o evento e nao faz novo `HTTP.Request` |
-| AUTO-05 | Implementado | Clique durante `is_processing` | Primeiro comando ainda em curso | Varios cliques seguidos | Guarda apenas o ultimo `pending_state` e processa-o no fim |
-| AUTO-06 | Implementado | Primeira transicao para offline | Estado inicial online | Clique seguido de falha e retry falhado | Configura `flip`, ativa `zigbee_initializing` e liberta depois do timeout |
-| AUTO-07 | Pendente | Segundo clique em offline | Ja esta em modo offline | Novo clique com HA ainda offline | Idealmente nao volta a fazer `Switch.SetConfig(flip)` |
+| ID | Tipo | HWD | Cenario | Setup | Acao | Esperado |
+| --- | --- | --- | --- | --- | --- | --- |
+| AUTO-01 | Regressao base | - | Arranque do script | Script carrega no runtime fake | Avaliar o ficheiro | Faz um `HTTP.Request` inicial e agenda o timer recorrente inicial de arranque |
+| AUTO-02 | Regressao base | - | Clique com sistema online | Resposta HTTP `200` com `state=on` | Clique no interruptor | Mantem relay ligado e aplica `detached` |
+| AUTO-03 | Alvo P0 | HWD-003 | Falha HTTP com retry | Estado inicial online | Clique e primeira resposta falha | O resultado final so e entregue apos o retry, sem transicao offline intermédia |
+| AUTO-04 | Regressao base | - | Evento duplicado | Ultimo estado ja processado igual ao novo | Novo evento com o mesmo estado | Ignora o evento e nao faz novo `HTTP.Request` |
+| AUTO-05 | Regressao base | - | Varios cliques durante `is_processing` | Primeiro comando ainda em curso | Emitir pelo menos tres estados seguidos | Guarda apenas o ultimo `pending_state` e processa-o no fim |
+| AUTO-06 | Alvo P0 | HWD-005 | Primeira transicao para offline | Estado inicial online | Clique seguido de falha e retry falhado | Configura `flip`, ativa `zigbee_initializing` e liberta depois do timeout |
+| AUTO-07 | Alvo P0 | HWD-004 | Offline estavel sem reconfiguracao repetida | Ja esta em modo offline | Novo clique com HA ainda offline | Nao volta a chamar `Switch.SetConfig(flip)` |
+| AUTO-08 | Alvo P0 | HWD-001 | Serializacao de checks HTTP | Timer, clique e retry disputam o fluxo | Provocar sobreposicao de pedidos | Nunca existe mais de um `HTTP.Request` pendente |
+| AUTO-09 | Alvo P0 | HWD-002 | Multiplos consumidores do mesmo check | Timer e comando pedem verificacao sobreposta | Responder a um unico check | Todos recebem o mesmo resultado sem perda de callback |
+| AUTO-10 | Alvo P0 | HWD-003 | Retry no mesmo ciclo logico | Check falha e faz retry | Responder sucesso no retry | Existe um unico desfecho funcional para os waiters do check |
+| AUTO-11 | Alvo P0 | HWD-004 | Online estavel sem reconfiguracao repetida | Ja esta em modo online | Cliques repetidos com HA online | Nao volta a chamar `Switch.SetConfig(detached)` |
+| AUTO-12 | Alvo P0 | HWD-004 | Offline estavel sem reconfiguracao repetida | Ja esta em modo offline | Cliques repetidos com HA offline | Nao volta a chamar `Switch.SetConfig(flip)` |
+| AUTO-13 | Alvo P0 | HWD-001/HWD-002 | Overlap entre timer e clique | Timer recorrente dispara antes do clique | Fazer clique com check em curso | Nao ha checks paralelos nem comando preso |
+| AUTO-14 | Alvo P0 | HWD-001/HWD-002/HWD-003 | Overlap entre retry e novo clique | Retry pendente apos falha inicial | Novo clique antes da nova verificacao | Nao duplica trabalho e preserva o ultimo estado desejado |
+| AUTO-15 | Alvo P0 | HWD-001/HWD-002 | Clique durante check inicial | O check de arranque ainda esta em voo | Clicar antes da primeira resposta HTTP | O comando reaproveita o resultado do check inicial sem novo pedido |
+| AUTO-16 | Alvo P0 | HWD-001/HWD-002/HWD-003 | Retry partilhado entre timer e clique | Timer e clique partilham o mesmo check | Falhar o primeiro pedido e responder no retry | O retry continua a servir todos os waiters sem abrir um segundo fluxo |
+| AUTO-17 | Alvo P0 | HWD-004/HWD-005 | Offline estavel sem reabrir bloqueio Zigbee | Ja entrou uma vez em `offline` | Novo clique mantendo HA offline | Nao repete a logica de primeira entrada nem reabre o bloqueio |
+
+Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das HWD P0, porque definem o comportamento de destino e nao apenas o comportamento atual.
 
 ## Matriz de testes em hardware
 
-| ID | Cenario | Procedimento | Esperado |
-| --- | --- | --- | --- |
-| HW-01 | Confirmar `detached` real | HA e Zigbee2MQTT online, clicar no interruptor | Nao ha corte fisico de alimentacao; HA trata a automacao |
-| HW-02 | Confirmar `flip` real | Desligar HA ou Zigbee2MQTT, clicar no interruptor | A luz volta a responder fisicamente pelo Shelly |
-| HW-03 | Primeiro clique apos transicao para offline | Sistema online, provocar falha, clicar logo a seguir | Validar se nao existe clique "perdido" no mundo real |
-| HW-04 | Timing de arranque Zigbee | Em offline, restaurar alimentacao da lampada e testar durante os primeiros segundos | Confirmar que o bloqueio temporario evita comportamento instavel |
-| HW-05 | Dois cliques rapidos | Fazer dois cliques curtos durante uma transicao | Confirmar que o ultimo estado desejado e o aplicado |
+| ID | Tipo | HWD | Cenario | Procedimento | Esperado |
+| --- | --- | --- | --- | --- | --- |
+| HW-01 | Manual obrigatorio | - | Confirmar `detached` real | HA e Zigbee2MQTT online, clicar no interruptor | Nao ha corte fisico de alimentacao; HA trata a automacao |
+| HW-02 | Manual obrigatorio | HWD-005 | Confirmar `flip` real apos falha | Desligar HA ou Zigbee2MQTT, clicar no interruptor e voltar a clicar | A luz volta a responder fisicamente pelo Shelly |
+| HW-03 | Manual obrigatorio | HWD-005 | Primeiro clique apos transicao para offline | Sistema online, provocar falha, clicar logo a seguir | Validar UX real do clique que causa a transicao |
+| HW-04 | Manual obrigatorio | HWD-005 | Timing de arranque Zigbee | Em offline, restaurar alimentacao da lampada e testar durante os primeiros segundos | Confirmar que o bloqueio temporario evita comportamento instavel |
+| HW-05 | Manual obrigatorio | HWD-001/HWD-002 | Dois cliques rapidos | Fazer dois cliques curtos durante uma transicao | Confirmar que o ultimo estado desejado e o aplicado |
+| HW-06 | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em modos fixos | Repetir cliques ja em online e ja em offline | Nao observar reconfiguracoes repetitivas desnecessarias |
+| HW-07 | Manual obrigatorio | HWD-001/HWD-002/HWD-003 | Clique durante retry/instabilidade | Introduzir falha intermitente e clicar durante o retry | O sistema nao fica preso e prevalece o ultimo comando |
 
 ## Ficheiros de teste
 

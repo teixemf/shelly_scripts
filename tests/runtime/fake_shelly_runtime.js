@@ -93,6 +93,21 @@ function createFakeRuntime(options = {}) {
     req.cb({ code, body }, errorCode, error);
   }
 
+  function getPendingHttpCount() {
+    return pendingHttp.length;
+  }
+
+  function getTimersSnapshot() {
+    return Array.from(timers.values())
+      .map((timer) => ({
+        id: timer.id,
+        time: timer.time,
+        ms: timer.ms,
+        repeat: timer.repeat,
+      }))
+      .sort((a, b) => a.time - b.time || a.id - b.id);
+  }
+
   return {
     contextGlobals: {
       Shelly,
@@ -106,6 +121,8 @@ function createFakeRuntime(options = {}) {
     emitInputState,
     replyHttpOnce,
     advanceBy,
+    getPendingHttpCount,
+    getTimersSnapshot,
   };
 }
 
