@@ -90,6 +90,8 @@ Esse comando:
 
 O fluxo assistido nao altera `ha_watchdog.js` para testes e nao automatiza sequencias repetidas de cortes do relay.
 
+Nota: `make test`, sem `deploy`, fica reservado aos testes unitarios locais.
+
 ## Caracterizacao do risco de factory reset
 
 O estudo do numero maximo de ciclos e do intervalo entre ciclos admissivel para a lampada Zigbee **nao** faz parte de `make deploy test`.

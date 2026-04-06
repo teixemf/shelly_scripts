@@ -1,6 +1,6 @@
 .NOTPARALLEL:
 
-.PHONY: deploy test test-local characterize-relay-reset-window
+.PHONY: deploy test test-local test-remote characterize-relay-reset-window
 
 TEST_SPECS_DIR := tests/specs
 TEST_SUPPORT_DIR := tests/runtime
@@ -9,6 +9,13 @@ PYTHON ?= python3
 SHELLY_HELPER := scripts/shelly_cli.py
 SHELLY_SCRIPT_PATH ?= shelly_scripts/ha_watchdog.js
 ENV_FILE ?= .env
+REMOTE_TEST_GOALS := deploy
+
+ifeq ($(filter $(REMOTE_TEST_GOALS),$(MAKECMDGOALS)),)
+TEST_MODE ?= local
+else
+TEST_MODE ?= remote
+endif
 
 deploy:
 	@$(PYTHON) $(SHELLY_HELPER) deploy \
@@ -21,17 +28,19 @@ deploy:
 		--ha-port "$${HA_PORT}" \
 		--ha-token "$${HA_TOKEN}"
 
-test: 
-	@if [ -n "$${SHELLY_HOST}" ] || { [ -f "$(ENV_FILE)" ] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?SHELLY_HOST=' "$(ENV_FILE)"; }; then \
-		$(PYTHON) $(SHELLY_HELPER) test \
-			--env-file "$(ENV_FILE)" \
-			--host "$${SHELLY_HOST}" \
-			--user "$${SHELLY_USER}" \
-			--password "$${SHELLY_PASSWORD}" \
-			--script-path "$(SHELLY_SCRIPT_PATH)"; \
-	else \
-		$(MAKE) test-local; \
-	fi
+ifeq ($(TEST_MODE),remote)
+test: test-remote
+else
+test: test-local
+endif
+
+test-remote:
+	@$(PYTHON) $(SHELLY_HELPER) test \
+		--env-file "$(ENV_FILE)" \
+		--host "$${SHELLY_HOST}" \
+		--user "$${SHELLY_USER}" \
+		--password "$${SHELLY_PASSWORD}" \
+		--script-path "$(SHELLY_SCRIPT_PATH)"
 
 test-local:
 	@test -d "$(TEST_SPECS_DIR)" || { \

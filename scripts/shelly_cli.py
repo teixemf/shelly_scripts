@@ -700,6 +700,69 @@ def exit_code_from_results(results: list[CaseResult]) -> int:
     return 0
 
 
+def build_assisted_cases() -> list[tuple[str, str, str]]:
+    return [
+        (
+            "MAN-01",
+            "Modo online mantem controlo no HA (detached)",
+            """
+            Estado inicial a observar: luz ligada e alimentada fisicamente.
+            1. Garante que HA e Zigbee2MQTT estao online.
+            2. Confirma visualmente que a luz comeca ligada.
+            3. Clica uma vez no interruptor fisico.
+            4. Confirma que a lampada nao perde alimentacao fisica.
+            5. Observa no log do Shelly se o sistema ficou em online/detached.
+            """,
+        ),
+        (
+            "MAN-02",
+            "Queda de HA/Z2M ativa fallback local (flip)",
+            """
+            Estado inicial a observar: luz ligada antes da queda, para ser claro se perde alimentacao.
+            1. Confirma visualmente que a luz comeca ligada.
+            2. Desliga HA ou simula indisponibilidade do endpoint.
+            3. Clica no interruptor para forcar uma verificacao.
+            4. Observa a transicao para offline e a configuracao para flip.
+            5. Faz um clique seguinte para confirmar controlo local.
+            """,
+        ),
+        (
+            "MAN-03",
+            "UX do clique que provoca a transicao para offline",
+            """
+            Estado inicial a observar: luz ligada antes do clique que provoca a transicao.
+            1. Comeca online com a luz visualmente ligada.
+            2. Forca falha de HA/Z2M.
+            3. Faz o clique que desencadeia a ida para offline.
+            4. Regista se esse clique teve ou nao efeito util na carga.
+            """,
+        ),
+        (
+            "MAN-06",
+            "Regresso a online apos fallback",
+            """
+            Estado inicial a observar: fallback ja ativo e luz ligada.
+            1. Coloca o sistema em offline com fallback ativo.
+            2. Confirma visualmente que a luz comeca ligada nesse estado.
+            3. Restabelece HA/Z2M.
+            4. Aguarda o proximo ciclo ou clica no interruptor.
+            5. Confirma regresso a detached.
+            """,
+        ),
+        (
+            "MAN-07",
+            "Sem reconfiguracoes desnecessarias em modos estaveis",
+            """
+            Estado inicial a observar: comeca com a luz ligada, tanto em online estavel como em offline estavel.
+            1. Em online estavel, confirma visualmente que a luz comeca ligada.
+            2. Faz varios cliques espacados.
+            3. Observa se surgem reconfiguracoes detached repetidas.
+            4. Repete o mesmo em offline estavel para flip, outra vez com a luz inicialmente ligada.
+            """,
+        ),
+    ]
+
+
 def run_assisted_tests(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_remote_name(script_path, args.script_name)
@@ -745,60 +808,8 @@ def run_assisted_tests(args: argparse.Namespace) -> int:
 
     print_runtime_snapshot(client, script_id)
 
-    assisted_cases = [
-        (
-            "MAN-01",
-            "Modo online mantem controlo no HA (detached)",
-            """
-            1. Garante que HA e Zigbee2MQTT estao online.
-            2. Clica uma vez no interruptor fisico.
-            3. Confirma que a lampada nao perde alimentacao fisica.
-            4. Observa no log do Shelly se o sistema ficou em online/detached.
-            """,
-        ),
-        (
-            "MAN-02",
-            "Queda de HA/Z2M ativa fallback local (flip)",
-            """
-            1. Desliga HA ou simula indisponibilidade do endpoint.
-            2. Clica no interruptor para forcar uma verificacao.
-            3. Observa a transicao para offline e a configuracao para flip.
-            4. Faz um clique seguinte para confirmar controlo local.
-            """,
-        ),
-        (
-            "MAN-03",
-            "UX do clique que provoca a transicao para offline",
-            """
-            1. Comeca online.
-            2. Forca falha de HA/Z2M.
-            3. Faz o clique que desencadeia a ida para offline.
-            4. Regista se esse clique teve ou nao efeito util na carga.
-            """,
-        ),
-        (
-            "MAN-06",
-            "Regresso a online apos fallback",
-            """
-            1. Coloca o sistema em offline com fallback ativo.
-            2. Restabelece HA/Z2M.
-            3. Aguarda o proximo ciclo ou clica no interruptor.
-            4. Confirma regresso a detached.
-            """,
-        ),
-        (
-            "MAN-07",
-            "Sem reconfiguracoes desnecessarias em modos estaveis",
-            """
-            1. Em online estavel, faz varios cliques espacados.
-            2. Observa se surgem reconfiguracoes detached repetidas.
-            3. Repete o mesmo em offline estavel para flip.
-            """,
-        ),
-    ]
-
     try:
-        for case_id, title, instructions in assisted_cases:
+        for case_id, title, instructions in build_assisted_cases():
             results.append(prompt_case_result(case_id, title, instructions))
     except AssistedTestAbort as exc:
         print("")

@@ -20,6 +20,8 @@ make deploy test
 
 A CLI assistida cobre as verificacoes automaticas seguras por API e guia o developer nos passos fisicos que continuam a exigir observacao humana.
 
+`make test`, sem `deploy`, deve ser usado apenas para a suite local automatizada.
+
 Importante:
 
 - o fluxo normal nao deve fazer cortes automaticos repetidos do relay

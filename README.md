@@ -17,7 +17,7 @@ A forma mais simples de os correr e com:
 make test
 ```
 
-Esse alvo tenta primeiro usar um Node local compativel com `node --test`; se nao existir, ou se a versao for insuficiente, faz fallback automatico para Docker com Node 22
+Esse alvo corre sempre a suite local: tenta primeiro usar um Node local compativel com `node --test`; se nao existir, ou se a versao for insuficiente, faz fallback automatico para Docker com Node 22
 
 Os runners incluidos usam o reporter `spec` com `FORCE_COLOR=1`, para que o output destaque melhor testes passados e falhados, incluindo quando corres a suite em Docker.
 
@@ -30,7 +30,7 @@ make deploy
 make deploy test
 ```
 
-O alvo `deploy` carrega para o Shelly uma copia de teste do script com nome remoto `TEST-<basename>`, sem reescrever o ficheiro do repositorio. O alvo `test`, quando `SHELLY_HOST` estiver definido, abre uma CLI assistida para o developer validar os passos fisicos no dispositivo real.
+O alvo `deploy` carrega para o Shelly uma copia de teste do script com nome remoto `TEST-<basename>`, sem reescrever o ficheiro do repositorio. Quando `test` e chamado no contexto de `make deploy test`, abre uma CLI assistida para o developer validar os passos fisicos no dispositivo real.
 
 Variaveis esperadas no ambiente:
 
