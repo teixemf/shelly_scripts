@@ -19,7 +19,8 @@
 // FUNCIONAMENTO:
 // 1. Verifica estado do HA + Zigbee2MQTT a cada 5 minutos (online) ou 30s (offline)
 // 2. Ao pressionar interruptor, verifica estado imediatamente
-// 3. Se falhar 1x, faz retry após 2s (evita falsos positivos)
+// 3. Em checks de fundo, se falhar 1x faz retry após 2s (evita falsos positivos)
+//    Em checks disparados por clique, privilegia resposta rápida ao utilizador
 // 4. Muda automaticamente entre modo online/offline conforme disponibilidade
 // 5. Throttling inteligente: processa sempre o último estado desejado
 // 6. Gestão especial para inicialização Zigbee (~1.5-2s após restauro de alimentação)
@@ -53,14 +54,16 @@ let check_in_flight = false;
 let online_check_waiters = [];
 let retry_timer = null;
 let offline_mode_since = 0;
+let current_check_is_interactive = false;
 
 
 // ========================================
 // FUNÇÃO QUE PROCESSA A RESPOSTA HTTP
 // ========================================
 
-function startOnlineCheckRequest() {
+function startOnlineCheckRequest(interactive) {
    check_in_flight = true;
+   current_check_is_interactive = !!interactive;
 
    Shelly.call("HTTP.Request", {
       method: "GET",
@@ -109,13 +112,16 @@ function processHttpResponse(result, error_code, error) {
    }
    
    // Retry logic
-   if (online_status === 0 && should_retry && retry_count === 0) {
+   if (online_status === 0 &&
+       should_retry &&
+       retry_count === 0 &&
+       !current_check_is_interactive) {
       check_in_flight = false;
       retry_count = 1;
       print("🔄 Tentando novamente em 2s...");
       retry_timer = Timer.set(2000, false, function() {
          retry_timer = null;
-         startOnlineCheckRequest();
+         startOnlineCheckRequest(false);
       });
       return;
    }
@@ -123,6 +129,7 @@ function processHttpResponse(result, error_code, error) {
    check_in_flight = false;
    retry_timer = null;
    retry_count = 0;
+   current_check_is_interactive = false;
    
    if (old_status !== online_status) {
       print("🔄 Estado mudou: " + old_status + " -> " + online_status);
@@ -144,16 +151,28 @@ function processHttpResponse(result, error_code, error) {
 // FUNÇÃO QUE FAZ A VERIFICAÇÃO ONLINE
 // ========================================
 
-function do_online_check(callback){
+function do_online_check(callback, interactive){
    if (callback) {
       online_check_waiters.push(callback);
    }
 
-   if (check_in_flight || retry_timer !== null) {
+   if (check_in_flight) {
+      if (interactive) {
+         current_check_is_interactive = true;
+      }
       return;
    }
 
-   startOnlineCheckRequest();
+   if (retry_timer !== null) {
+      if (interactive) {
+         Timer.clear(retry_timer);
+         retry_timer = null;
+         startOnlineCheckRequest(true);
+      }
+      return;
+   }
+
+   startOnlineCheckRequest(interactive);
 }
 
 
@@ -274,7 +293,7 @@ function processCommand(state) {
             print("");
          }
       });
-   });
+   }, true);
 }
 
 

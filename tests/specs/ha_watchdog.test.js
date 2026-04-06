@@ -40,8 +40,6 @@ function finishCommandWindow(runtime) {
 function enterOfflineMode(runtime, triggerState = false) {
   runtime.emitInputState(triggerState);
   runtime.replyHttpOnce({ code: 500, body: '{}' });
-  runtime.advanceBy(2000);
-  runtime.replyHttpOnce({ code: 500, body: '{}' });
 }
 
 function waitForOfflineSafetyWindow(runtime) {
@@ -74,17 +72,20 @@ test('AUTO-02: clique com sistema online mantem relay ligado e modo detached', (
 
 test('AUTO-03: falha HTTP faz retry no mesmo ciclo antes de concluir offline', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  const context = loadHaWatchdog(runtime);
+  let callbackCount = 0;
 
   completeInitialOnlineCheck(runtime);
-  runtime.emitInputState(false);
+  context.do_online_check(() => {
+    callbackCount += 1;
+  });
 
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
   assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
   assert.equal(runtime.getPendingHttpCount(), 0);
   assert.equal(countSetConfigMode(runtime, 'flip'), 0);
-  assert.ok(!runtime.logs.some((line) => line.includes('Verificacao concluida')));
+  assert.equal(callbackCount, 0);
 
   runtime.advanceBy(2000);
 
@@ -94,8 +95,9 @@ test('AUTO-03: falha HTTP faz retry no mesmo ciclo antes de concluir offline', (
 
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
-  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
-  assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
+  assert.equal(countSetConfigMode(runtime, 'flip'), 0);
+  assert.equal(callbackCount, 1);
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
 });
 
 test('AUTO-03B: resposta explicita de Zigbee2MQTT desconectado entra logo em offline sem retry', () => {
@@ -106,6 +108,22 @@ test('AUTO-03B: resposta explicita de Zigbee2MQTT desconectado entra logo em off
   runtime.emitInputState(true);
 
   runtime.replyHttpOnce({ code: 200, body: '{"state":"off"}' });
+
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
+  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
+  assert.equal(countCalls(runtime, 'Switch.Toggle'), 1);
+  assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
+});
+
+test('AUTO-03C: clique com HA offline entra logo em offline sem retry de 2s', () => {
+  const runtime = createFakeRuntime({ inputState: false });
+  loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+  runtime.emitInputState(true);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
 
   assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
   assert.equal(runtime.getPendingHttpCount(), 0);
@@ -205,8 +223,6 @@ test('AUTO-07: novo clique em offline estavel nao reconfigura flip outra vez', (
 
   runtime.emitInputState(true);
   runtime.replyHttpOnce({ code: 500, body: '{}' });
-  runtime.advanceBy(2000);
-  runtime.replyHttpOnce({ code: 500, body: '{}' });
 
   assert.equal(countSetConfigMode(runtime, 'flip'), flipCallsBefore);
 });
@@ -215,16 +231,17 @@ test('AUTO-08: timer, clique e retry nao podem deixar mais de um HTTP.Request pe
   const runtime = createFakeRuntime();
   loadHaWatchdog(runtime);
 
-  assert.equal(runtime.getPendingHttpCount(), 1);
+  completeInitialOnlineCheck(runtime);
+  runtime.advanceBy(300000);
 
-  runtime.emitInputState(true);
   assert.equal(runtime.getPendingHttpCount(), 1);
 
   runtime.replyHttpOnce({ code: 500, body: '{}' });
   assert.equal(runtime.getPendingHttpCount(), 0);
 
-  runtime.advanceBy(2000);
+  runtime.emitInputState(true);
   assert.equal(runtime.getPendingHttpCount(), 1);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 3);
 
   runtime.advanceBy(298000);
   assert.equal(runtime.getPendingHttpCount(), 1);
@@ -252,22 +269,26 @@ test('AUTO-09: dois consumidores do mesmo check recebem resultado sem perder cal
   assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
 });
 
-test('AUTO-10: retry pertence ao mesmo ciclo logico e entrega um unico desfecho funcional', () => {
+test('AUTO-10: retry de check nao interativo pertence ao mesmo ciclo logico e entrega um unico desfecho funcional', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  const context = loadHaWatchdog(runtime);
+  let callbackCount = 0;
 
   completeInitialOnlineCheck(runtime);
-  runtime.emitInputState(false);
+  context.do_online_check(() => {
+    callbackCount += 1;
+  });
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
   assert.equal(runtime.logs.filter((line) => line.includes('Tentando novamente em 2s')).length, 1);
-  assert.equal(runtime.logs.filter((line) => line.includes('Verificacao concluida')).length, 0);
+  assert.equal(callbackCount, 0);
 
   runtime.advanceBy(2000);
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
 
-  assert.equal(runtime.logs.filter((line) => line.includes('Verificacao concluida')).length, 1);
-  assert.equal(countSetConfigMode(runtime, 'detached'), 1);
+  assert.equal(callbackCount, 1);
+  assert.ok(runtime.logs.some((line) => line.includes('ONLINE - HA e Zigbee2MQTT conectados')));
+  assert.equal(countSetConfigMode(runtime, 'detached'), 0);
   assert.equal(countSetConfigMode(runtime, 'flip'), 0);
 });
 
@@ -300,8 +321,6 @@ test('AUTO-12: em offline estavel cliques repetidos nao regravam flip', () => {
 
   runtime.emitInputState(true);
   runtime.replyHttpOnce({ code: 500, body: '{}' });
-  runtime.advanceBy(2000);
-  runtime.replyHttpOnce({ code: 500, body: '{}' });
 
   assert.equal(countSetConfigMode(runtime, 'flip'), flipCallsBefore);
 });
@@ -323,18 +342,20 @@ test('AUTO-13: overlap entre timer recorrente e clique nao deixa checks paralelo
   assert.ok(runtime.logs.some((line) => line.includes('COMANDO CONCLUIDO')));
 });
 
-test('AUTO-14: overlap entre retry pendente e novo clique nao duplica trabalho nem perde o ultimo estado', () => {
+test('AUTO-14: clique durante retry pendente cancela a espera e preserva o ultimo estado', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  const context = loadHaWatchdog(runtime);
 
   completeInitialOnlineCheck(runtime);
-  runtime.emitInputState(true);
+  context.do_online_check();
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
+  runtime.emitInputState(true);
   runtime.emitInputState(false);
-  assert.equal(runtime.getPendingHttpCount(), 0);
+  assert.equal(runtime.getPendingHttpCount(), 1);
 
-  runtime.advanceBy(2000);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+  finishCommandWindow(runtime);
 
   assert.equal(runtime.getPendingHttpCount(), 1);
   runtime.replyHttpOnce({ code: 500, body: '{}' });
@@ -342,6 +363,7 @@ test('AUTO-14: overlap entre retry pendente e novo clique nao duplica trabalho n
 
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.ok(runtime.logs.some((line) => line.includes('Processando comando pendente')));
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
 });
 
 test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem novo pedido', () => {
@@ -364,7 +386,7 @@ test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem no
   assert.equal(runtime.getPendingHttpCount(), 0);
 });
 
-test('AUTO-16: retry de check partilhado por timer e clique mantém um unico fluxo funcional', () => {
+test('AUTO-16: clique anexado a check partilhado privilegia fast-fail sem abrir segundo fluxo', () => {
   const runtime = createFakeRuntime();
   loadHaWatchdog(runtime);
 
@@ -377,21 +399,14 @@ test('AUTO-16: retry de check partilhado por timer e clique mantém um unico flu
 
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
-  assert.equal(countLogs(runtime, 'Verificacao concluida'), 0);
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
+  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: OFFLINE'), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
-
-  runtime.advanceBy(2000);
-
-  assert.equal(runtime.getPendingHttpCount(), 1);
-  assert.equal(countCalls(runtime, 'HTTP.Request'), 3);
-
-  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
   finishCommandWindow(runtime);
 
-  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: ONLINE'), 1);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
   assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
-  assert.equal(countCalls(runtime, 'HTTP.Request'), 3);
+  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
 });
 
 test('AUTO-17: offline estavel nao reabre bloqueio Zigbee nem repete a mensagem de primeira entrada', () => {
@@ -406,8 +421,6 @@ test('AUTO-17: offline estavel nao reabre bloqueio Zigbee nem repete a mensagem 
   finishCommandWindow(runtime);
   runtime.advanceBy(1500);
   runtime.emitInputState(true);
-  runtime.replyHttpOnce({ code: 500, body: '{}' });
-  runtime.advanceBy(2000);
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
   assert.equal(countLogs(runtime, 'Primeira vez em modo offline'), 1);
@@ -427,8 +440,6 @@ test('AUTO-17B: clique OFF que devolve conectividade nao religa a carga ao volta
   assert.equal(runtime.getSwitchOutput(), false);
   runtime.emitInputState(true);
   assert.equal(runtime.getSwitchOutput(), true);
-  runtime.replyHttpOnce({ code: 500, body: '{}' });
-  runtime.advanceBy(2000);
   runtime.replyHttpOnce({ code: 500, body: '{}' });
   finishCommandWindow(runtime);
 
