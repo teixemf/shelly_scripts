@@ -120,8 +120,10 @@ Importante:
 
 **Passos:**
 
-1. Durante uma transição online↔offline, fazer dois cliques rápidos.
-2. Observar o estado final aplicado.
+1. Preparar uma transição real online↔offline.
+2. Fazer um primeiro clique para desencadear a verificação.
+3. Fazer um segundo clique 0.3s a 0.7s depois do primeiro, antes de surgir `COMANDO CONCLUIDO`.
+4. Aguardar cerca de 4s e observar o estado final aplicado.
 
 **Observar:**
 
@@ -209,14 +211,16 @@ Importante:
 
 1. Começar online.
 2. Introduzir uma falha temporária que provoque retry.
-3. Durante a janela entre a primeira falha e o retry, voltar a clicar no interruptor.
-4. Observar logs, estado final e tempo de recuperação.
+3. Fazer um clique para iniciar a verificação.
+4. Quando surgir o log `Tentando novamente em 2s...`, voltar a clicar dentro de 0.5s a 1.5s.
+5. Observar logs, estado final e tempo de recuperação.
 
 **Observar:**
 
 - O sistema não deve ficar preso sem resposta.
 - O log não deve sugerir fluxos contraditórios ou múltiplas conclusões para o mesmo check.
 - O estado final deve corresponder ao último clique relevante.
+- Se não for possível reproduzir de forma controlada a falha temporária, o teste pode ser registado como `SKIP`.
 
 **PASS:** o sistema mantém coerência durante a instabilidade, não perde o controlo e acaba no estado esperado.
 

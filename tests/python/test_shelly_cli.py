@@ -170,12 +170,17 @@ class ShellyCliTests(unittest.TestCase):
     def test_build_assisted_cases_matches_manual_suite_shape(self):
         cases = build_assisted_cases()
         case_ids = [case_id for case_id, _, _ in cases]
+        by_id = {case_id: instructions for case_id, _, instructions in cases}
 
         self.assertEqual(
             case_ids,
             ["MAN-01", "MAN-02", "MAN-04", "MAN-05", "MAN-06", "MAN-07A", "MAN-07B", "MAN-08"],
         )
         self.assertEqual(len(cases), 8)
+        self.assertIn("0.3s a 0.7s", by_id["MAN-05"])
+        self.assertIn("PASS se", by_id["MAN-05"])
+        self.assertIn("Tentando novamente em 2s", by_id["MAN-08"])
+        self.assertIn("SKIP", by_id["MAN-08"])
 
 
 if __name__ == "__main__":
