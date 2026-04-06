@@ -3,6 +3,12 @@
 function createFakeRuntime(options = {}) {
   const nowStart = options.nowStart ?? 0;
   let nowMs = nowStart;
+  let switchOutput = options.switchOutput ?? true;
+  let inputState = options.inputState ?? true;
+  const switchConfig = {
+    in_mode: options.inMode ?? 'detached',
+    initial_state: options.initialState ?? 'on',
+  };
 
   const logs = [];
   const shellyCalls = [];
@@ -43,6 +49,40 @@ function createFakeRuntime(options = {}) {
       return;
     }
 
+    if (method === 'Switch.SetConfig') {
+      if (params && params.config) {
+        if (typeof params.config.in_mode !== 'undefined') {
+          switchConfig.in_mode = params.config.in_mode;
+        }
+        if (typeof params.config.initial_state !== 'undefined') {
+          switchConfig.initial_state = params.config.initial_state;
+        }
+      }
+      if (typeof cb === 'function') cb({}, 0, null);
+      return;
+    }
+
+    if (method === 'Switch.Set') {
+      switchOutput = !!(params && params.on);
+      if (typeof cb === 'function') cb({ was_on: !switchOutput }, 0, null);
+      return;
+    }
+
+    if (method === 'Switch.GetStatus') {
+      if (typeof cb === 'function') cb({ output: switchOutput }, 0, null);
+      return;
+    }
+
+    if (method === 'Switch.GetConfig') {
+      if (typeof cb === 'function') cb(switchConfig, 0, null);
+      return;
+    }
+
+    if (method === 'Input.GetStatus') {
+      if (typeof cb === 'function') cb({ state: inputState }, 0, null);
+      return;
+    }
+
     if (typeof cb === 'function') cb({}, 0, null);
   }
 
@@ -78,9 +118,15 @@ function createFakeRuntime(options = {}) {
   }
 
   function emitInputState(state) {
+    inputState = !!state;
+
+    if (switchConfig.in_mode === 'flip') {
+      switchOutput = inputState;
+    }
+
     const event = {
       component: 'input:0',
-      info: { state: !!state },
+      info: { state: inputState },
     };
     for (const h of eventHandlers) h(event);
   }
@@ -123,6 +169,9 @@ function createFakeRuntime(options = {}) {
     advanceBy,
     getPendingHttpCount,
     getTimersSnapshot,
+    getSwitchOutput: () => switchOutput,
+    getSwitchConfig: () => ({ ...switchConfig }),
+    getInputState: () => inputState,
   };
 }
 
