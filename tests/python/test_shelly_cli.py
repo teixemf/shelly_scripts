@@ -2,6 +2,7 @@ import io
 import json
 import unittest
 from contextlib import contextmanager
+from unittest import mock
 
 from scripts.shelly_cli import (
     AssistedTestAbort,
@@ -9,8 +10,9 @@ from scripts.shelly_cli import (
     ShellyRpcClient,
     encode_rpc_query_params,
     fetch_eval_snapshot,
-    make_transport_safe,
+    render_script,
     normalize_case_answer,
+    verify_uploaded_code,
     split_code_chunks,
     upload_script_code,
 )
@@ -43,13 +45,9 @@ class RecordingOpener:
 class UploadRecordingClient:
     def __init__(self):
         self.remote_code = ""
-        self.put_attempts = []
         self.get_attempts = []
 
     def rpc(self, method, params=None):
-        if method == "Script.PutCode":
-            self.put_attempts.append((method, params))
-            raise ShellyCliError("RPC Script.PutCode falhou (-103): Missing or bad argument 'code'!")
         if method == "Script.GetCode":
             offset = params["offset"]
             data = self.remote_code[offset:offset + 4096]
@@ -74,6 +72,19 @@ class EvalClient:
         if method != "Script.Eval":
             raise AssertionError(f"RPC inesperada: {method}")
         return {"result": '{"online_status":1,"current_mode":"online"}'}
+
+
+class ByteOffsetCodeClient:
+    def __init__(self, code):
+        self.code = code
+
+    def rpc(self, method, params=None):
+        if method != "Script.GetCode":
+            raise AssertionError(f"RPC inesperada: {method}")
+        offset = params["offset"]
+        data = self.code.encode("utf-8")[offset:offset + 4096].decode("utf-8")
+        left = len(self.code.encode("utf-8")) - offset - len(data.encode("utf-8"))
+        return {"data": data, "left": max(left, 0)}
 
 
 class ShellyCliTests(unittest.TestCase):
@@ -112,15 +123,13 @@ class ShellyCliTests(unittest.TestCase):
         self.assertEqual(encoded["append"], "true")
         self.assertEqual(encoded["code"], 'const ha_token = "abc";\nprint("ok");')
 
-    def test_upload_script_code_falls_back_to_get_and_preserves_full_code(self):
+    def test_upload_script_code_uses_get_and_preserves_full_code(self):
         client = UploadRecordingClient()
         source = 'print("olá")\n' * 150
 
         upload_script_code(client, 6, source)
 
         self.assertEqual(client.remote_code, source)
-        self.assertGreater(len(client.put_attempts), 0)
-        self.assertEqual(len(client.put_attempts), len(client.get_attempts))
         self.assertTrue(client.get_attempts[0][1]["append"] is False)
         self.assertTrue(all(call[1]["append"] is True for call in client.get_attempts[1:]))
 
@@ -132,13 +141,21 @@ class ShellyCliTests(unittest.TestCase):
         self.assertTrue(all(len(chunk.encode("utf-8")) <= 9 for chunk in chunks))
         self.assertEqual("".join(chunks), source)
 
-    def test_make_transport_safe_converts_script_to_ascii(self):
-        source = 'print("🚀 ação útil")\n// FUNÇÃO\n'
+    def test_render_script_preserves_unicode(self):
+        with mock.patch(
+            "scripts.shelly_cli.load_script_source",
+            return_value='print("🚀 ação útil")\n// FUNÇÃO\n',
+        ):
+            rendered = render_script("ignored", "ha.local", "8123", "token")
 
-        sanitized = make_transport_safe(source)
+        self.assertIn('print("🚀 ação útil")', rendered)
+        self.assertIn("// FUNÇÃO", rendered)
 
-        self.assertEqual(sanitized, 'print(" acao util")\n// FUNCAO\n')
-        self.assertTrue(sanitized.isascii())
+    def test_verify_uploaded_code_uses_byte_offsets(self):
+        code = 'print("😀 ação")\n// FUNÇÃO\n'
+        client = ByteOffsetCodeClient(code)
+
+        verify_uploaded_code(client, 6, code)
 
     def test_fetch_eval_snapshot_accepts_result_string(self):
         snapshot = fetch_eval_snapshot(EvalClient(), 6)

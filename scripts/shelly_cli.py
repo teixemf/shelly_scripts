@@ -9,7 +9,6 @@ import os
 import sys
 import textwrap
 import time
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -314,13 +313,7 @@ def render_script(script_path: Path, ha_domain: str, ha_port: str, ha_token: str
         f"const ha_port = {port};\n"
         f"const ha_domain = {json.dumps(ha_domain)};\n\n"
     )
-    return make_transport_safe(header + source)
-
-
-def make_transport_safe(source: str) -> str:
-    normalized = unicodedata.normalize("NFKD", source)
-    ascii_only = normalized.encode("ascii", "ignore").decode("ascii")
-    return ascii_only
+    return header + source
 
 
 def parse_port(raw_port: str) -> int:
@@ -442,11 +435,6 @@ def upload_script_code(client: ShellyRpcClient, script_id: int, code: str) -> No
     verify_uploaded_code(client, script_id, code)
 
 
-def should_retry_put_code_via_get(exc: ShellyCliError) -> bool:
-    message = str(exc)
-    return "Script.PutCode" in message and "argument 'code'" in message
-
-
 def write_script_chunk(
     client: ShellyRpcClient,
     script_id: int,
@@ -458,12 +446,7 @@ def write_script_chunk(
         "code": chunk,
         "append": append,
     }
-    try:
-        result = client.rpc("Script.PutCode", params)
-    except ShellyCliError as exc:
-        if not should_retry_put_code_via_get(exc):
-            raise
-        result = client.get("Script.PutCode", params)
+    result = client.get("Script.PutCode", params)
     if "len" not in result:
         raise ShellyCliError(f"Script.PutCode devolveu resposta inesperada: {result}")
 
@@ -481,7 +464,7 @@ def verify_uploaded_code(client: ShellyRpcClient, script_id: int, expected_code:
             raise ShellyCliError(f"Script.GetCode devolveu resposta inesperada: {result}")
 
         chunks.append(data)
-        offset += len(data)
+        offset += len(data.encode("utf-8"))
 
         if left == 0:
             break
