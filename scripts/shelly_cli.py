@@ -520,7 +520,7 @@ def split_code_chunks(code: str, max_bytes: int) -> list[str]:
 
 
 def configure_and_start_script(client: ShellyRpcClient, script_id: int) -> dict[str, Any]:
-    client.rpc("Script.SetConfig", {"id": script_id, "config": {"enable": True}})
+    client.rpc("Script.SetConfig", {"id": script_id, "config": {"enable": False}})
     client.rpc("Script.Start", {"id": script_id})
     for _ in range(5):
         status = client.rpc("Script.GetStatus", {"id": script_id})
