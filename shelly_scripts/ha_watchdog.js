@@ -148,6 +148,56 @@ function updateTimer() {
    print("⏰ Timer atualizado: verificar a cada " + interval + "s");
 }
 
+function setOfflineModeIfNeeded() {
+   if (current_mode === "offline") {
+      return false;
+   }
+
+   print("⚙️  Configurando modo OFFLINE (flip - controlo direto)");
+
+   Shelly.call("Switch.SetConfig", {
+      'id': 0,
+      config: {
+         "in_mode": "flip",
+         "initial_state": "off"
+      }
+   });
+
+   print("📍 Primeira vez em modo offline - bloqueando " +
+         (zigbee_init_time/1000) + "s por seguranca");
+   print("   (luz pode estar ligada e Zigbee a inicializar)");
+   zigbee_initializing = true;
+   offline_mode_since = Date.now();
+
+   Timer.set(zigbee_init_time, false, function() {
+      zigbee_initializing = false;
+      print("✅ Bloqueio de seguranca terminado - pronto para comandos");
+   });
+
+   current_mode = "offline";
+   return true;
+}
+
+function setOnlineModeIfNeeded() {
+   if (current_mode === "online") {
+      return false;
+   }
+
+   print("⚙️  Configurando modo ONLINE (detached - HA controla)");
+
+   Shelly.call("Switch.SetConfig", {
+      'id': 0,
+      config: {
+         "in_mode": "detached",
+         "initial_state": "on"
+      }
+   });
+
+   current_mode = "online";
+   offline_mode_since = 0;
+   return true;
+}
+
 
 // ========================================
 // FUNÇÃO QUE PROCESSA UM COMANDO
@@ -164,48 +214,12 @@ function processCommand(state) {
       
       if (online_status === 0) {
          // MODO OFFLINE
-         print("⚙️  Configurando modo OFFLINE (flip - controlo direto)");
-         
-         Shelly.call("Switch.SetConfig", {
-            'id': 0, 
-            config: {
-               "in_mode": "flip",
-               "initial_state": "off"
-            }
-         });
-         
-         // Bloqueia comandos APENAS na primeira transicao para offline
-         // Isto protege o caso onde a luz estava ligada e perdemos HA
-         if (current_mode !== "offline") {
-            print("📍 Primeira vez em modo offline - bloqueando " + 
-                  (zigbee_init_time/1000) + "s por seguranca");
-            print("   (luz pode estar ligada e Zigbee a inicializar)");
-            zigbee_initializing = true;
-            offline_mode_since = Date.now();
-            
-            Timer.set(zigbee_init_time, false, function() {
-               zigbee_initializing = false;
-               print("✅ Bloqueio de seguranca terminado - pronto para comandos");
-            });
-         }
-         
-         current_mode = "offline";
+         setOfflineModeIfNeeded();
          
       } else {
          // MODO ONLINE
-         print("⚙️  Configurando modo ONLINE (detached - HA controla)");
-         
          Shelly.call("Switch.Set", {'id': 0, "on": true});
-         Shelly.call("Switch.SetConfig", {
-            'id': 0, 
-            config: {
-               "in_mode": "detached",
-               "initial_state": "on"
-            }
-         });
-         
-         current_mode = "online";
-         offline_mode_since = 0;
+         setOnlineModeIfNeeded();
       }
       
       last_processed_state = state;
