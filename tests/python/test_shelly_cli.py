@@ -8,6 +8,7 @@ from scripts.shelly_cli import (
     AssistedTestAbort,
     ShellyCliError,
     ShellyRpcClient,
+    build_assisted_cases,
     encode_rpc_query_params,
     fetch_eval_snapshot,
     render_script,
@@ -165,6 +166,16 @@ class ShellyCliTests(unittest.TestCase):
     def test_normalize_case_answer_accepts_abort(self):
         with self.assertRaises(AssistedTestAbort):
             normalize_case_answer("abort")
+
+    def test_build_assisted_cases_matches_manual_suite_shape(self):
+        cases = build_assisted_cases()
+        case_ids = [case_id for case_id, _, _ in cases]
+
+        self.assertEqual(
+            case_ids,
+            ["MAN-01", "MAN-02", "MAN-04", "MAN-05", "MAN-06", "MAN-07A", "MAN-07B", "MAN-08"],
+        )
+        self.assertEqual(len(cases), 8)
 
 
 if __name__ == "__main__":

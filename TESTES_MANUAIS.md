@@ -67,7 +67,7 @@ Importante:
 
 ### MAN-02 — Queda de HA/Z2M ativa fallback local (`flip`)
 
-**Risco coberto:** `HWD-005` na parte de transição técnica para `offline`.
+**Risco coberto:** `HWD-005`, incluindo a transição técnica para `offline` e a UX do clique que a provoca.
 
 **Passos:**
 
@@ -75,44 +75,20 @@ Importante:
 2. Clicar no interruptor para forçar uma verificação.
 3. Confirmar no log a falha, o retry se existir e a transição para `offline`.
 4. Confirmar no log a configuração para `flip`.
-5. Depois da transição concluída, fazer novo clique físico.
+5. Registar se o clique que provoca a transição teve efeito útil imediato na carga.
+6. Se necessário, fazer novo clique físico para confirmar controlo local.
 
 **Observar:**
 
-- Este teste valida a mudança técnica para `offline`, não a UX do clique que causou a transição.
-- O clique do passo 2 pode não mudar logo a carga; isso não decide o resultado deste caso.
+- Este teste passa a validar tanto a mudança técnica para `offline` como a UX real do clique que a provoca.
+- O clique do passo 2 pode ou não ter efeito útil imediato na carga; esse comportamento deve ficar registado.
 - O log deve mostrar falha de ligação, eventual retry, estado `OFFLINE` e configuração de modo `flip`.
 - Se for a primeira entrada em `offline`, pode aparecer um bloqueio temporário de segurança.
-- O clique do passo 5 já deve atuar como interruptor tradicional.
+- O clique de confirmação já deve atuar como interruptor tradicional, se tiver sido necessário.
 
-**PASS:** o Shelly muda para `flip` e os cliques seguintes passam a controlar localmente a alimentação.
+**PASS:** o Shelly muda para `flip`, a UX do clique de transição fica registada e o controlo local fica funcional.
 
-**FAIL:** o sistema deteta a falha mas não entra em `flip`, ou entra em `flip` mas o clique seguinte continua sem controlar a carga.
-
----
-
-### MAN-03 — Clique que provoca a transição para offline
-
-**Risco coberto:** `HWD-005` na parte de UX do primeiro clique.
-
-**Passos:**
-
-1. Começar online.
-2. Forçar falha de HA/Z2M.
-3. Fazer o clique que desencadeia a transição para `offline`.
-4. Observar se esse clique já teve efeito na carga.
-5. Se não teve efeito imediato, fazer um clique seguinte para confirmar recuperação de controlo local.
-
-**Observar:**
-
-- Antes do clique do passo 3, o sistema ainda pode estar em `detached`, apesar de HA/Z2M já estarem indisponíveis.
-- No log, esse clique deve desencadear a deteção de falha, eventual retry, entrada em `OFFLINE` e mudança para `flip`.
-- O objetivo deste teste é registar explicitamente a UX real do primeiro clique.
-- Se a carga só reagir no clique seguinte, isso deve ser registado como limitação observada.
-
-**PASS:** o comportamento observado fica claramente registado e, no pior caso, o sistema entra corretamente em `offline` e o clique seguinte já controla a carga.
-
-**FAIL:** o sistema nem entra corretamente em `offline`, ou a carga continua sem reagir mesmo no clique seguinte.
+**FAIL:** o sistema deteta a falha mas não entra em `flip`, ou entra em `flip` mas o controlo local continua sem recuperar.
 
 ---
 
@@ -182,27 +158,46 @@ Importante:
 
 ---
 
-### MAN-07 — Cliques repetidos em modos estáveis não devem reconfigurar sempre
+### MAN-07A — Cliques repetidos em online estável não devem reconfigurar `detached`
 
-**Risco coberto:** `HWD-004`.
+**Risco coberto:** `HWD-004` no modo `online`.
 
 **Passos:**
 
 1. Com HA online, fazer varios cliques espaçados mantendo o sistema em `online`.
 2. Observar se cada clique volta a produzir logs de reconfiguração `detached`.
-3. Forçar depois a entrada em `offline`.
-4. Ja em `offline` estável, repetir varios cliques.
-5. Observar se cada clique volta a produzir logs de reconfiguração `flip`.
 
 **Observar:**
 
 - Deve existir reconfiguração nas transições reais de modo.
-- Em modo já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
+- Em `online` já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
 - Se o log atual ainda mostrar reconfiguração a cada evento, registar isso como evidência de comportamento por corrigir.
 
-**PASS:** a reconfiguração só aparece quando existe transição real `online <-> offline`.
+**PASS:** a reconfiguração `detached` só aparece quando existe transição real.
 
-**FAIL:** o sistema volta a reconfigurar o modo em cada clique, mesmo já estando no modo correto.
+**FAIL:** o sistema volta a reconfigurar `detached` em cada clique, mesmo já estando no modo correto.
+
+---
+
+### MAN-07B — Cliques repetidos em offline estável não devem reconfigurar `flip`
+
+**Risco coberto:** `HWD-004` no modo `offline`.
+
+**Passos:**
+
+1. Forçar a entrada em `offline`.
+2. Ja em `offline` estável, fazer varios cliques espaçados.
+3. Observar se cada clique volta a produzir logs de reconfiguração `flip`.
+
+**Observar:**
+
+- Deve existir reconfiguração nas transições reais de modo.
+- Em `offline` já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
+- Se o log atual ainda mostrar reconfiguração a cada evento, registar isso como evidência de comportamento por corrigir.
+
+**PASS:** a reconfiguração `flip` só aparece quando existe transição real.
+
+**FAIL:** o sistema volta a reconfigurar `flip` em cada clique, mesmo já estando no modo correto.
 
 ---
 
@@ -239,8 +234,7 @@ Importante:
 
 Para considerar `HWD-005` encerrada neste projeto, a validacao manual deve incluir pelo menos:
 
-- `MAN-02` para confirmar a transicao tecnica para `offline`
-- `MAN-03` para registar a UX do clique que provoca a transicao
+- `MAN-02` para confirmar a transicao tecnica para `offline` e registar a UX do clique que a provoca
 - `MAN-04` para garantir que a protecao Zigbee continua coerente
 
 Interpretacao do resultado:

@@ -67,12 +67,13 @@ Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das 
 | ID | Tipo | HWD | Cenario | Procedimento | Esperado |
 | --- | --- | --- | --- | --- | --- |
 | HW-01 | Manual obrigatorio | - | Confirmar `detached` real | HA e Zigbee2MQTT online, clicar no interruptor | Nao ha corte fisico de alimentacao; HA trata a automacao |
-| HW-02 | Manual obrigatorio | HWD-005 | Confirmar `flip` real apos falha | Desligar HA ou Zigbee2MQTT, clicar no interruptor e voltar a clicar | A luz volta a responder fisicamente pelo Shelly |
-| HW-03 | Manual obrigatorio | HWD-005 | Primeiro clique apos transicao para offline | Sistema online, provocar falha, clicar logo a seguir | Validar UX real do clique que causa a transicao |
+| HW-02 | Manual obrigatorio | HWD-005 | Confirmar `flip` real apos falha e UX do clique de transicao | Desligar HA ou Zigbee2MQTT, clicar no interruptor e registar o efeito desse clique | O Shelly entra em `flip` e a UX real do clique que provoca a transicao fica registada |
 | HW-04 | Manual obrigatorio | HWD-005 | Timing de arranque Zigbee | Em offline, restaurar alimentacao da lampada e testar durante os primeiros segundos | Confirmar que o bloqueio temporario evita comportamento instavel |
 | HW-05 | Manual obrigatorio | HWD-001/HWD-002 | Dois cliques rapidos | Fazer dois cliques curtos durante uma transicao | Confirmar que o ultimo estado desejado e o aplicado |
-| HW-06 | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em modos fixos | Repetir cliques ja em online e ja em offline | Nao observar reconfiguracoes repetitivas desnecessarias |
-| HW-07 | Manual obrigatorio | HWD-001/HWD-002/HWD-003 | Clique durante retry/instabilidade | Introduzir falha intermitente e clicar durante o retry | O sistema nao fica preso e prevalece o ultimo comando |
+| HW-06 | Manual obrigatorio | - | Recuperacao para online apos fallback | Restabelecer HA/Zigbee2MQTT e observar o regresso a `detached` | O sistema retoma o comportamento online esperado |
+| HW-07A | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em online | Repetir cliques ja em online estavel | Nao observar reconfiguracoes `detached` repetitivas desnecessarias |
+| HW-07B | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em offline | Repetir cliques ja em offline estavel | Nao observar reconfiguracoes `flip` repetitivas desnecessarias |
+| HW-08 | Manual obrigatorio | HWD-001/HWD-002/HWD-003 | Clique durante retry/instabilidade | Introduzir falha intermitente e clicar durante o retry | O sistema nao fica preso e prevalece o ultimo comando |
 
 ## Fluxo assistido em CLI
 

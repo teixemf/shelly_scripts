@@ -723,18 +723,29 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             2. Desliga HA ou simula indisponibilidade do endpoint.
             3. Clica no interruptor para forcar uma verificacao.
             4. Observa a transicao para offline e a configuracao para flip.
-            5. Faz um clique seguinte para confirmar controlo local.
+            5. Regista tambem a UX do clique que provoca a transicao: se teve efeito util imediato na carga ou se so o clique seguinte passou a controlar localmente.
+            6. Faz um clique seguinte, se necessario, para confirmar controlo local.
             """,
         ),
         (
-            "MAN-03",
-            "UX do clique que provoca a transicao para offline",
+            "MAN-04",
+            "Janela de inicializacao Zigbee",
             """
-            Estado inicial a observar: luz ligada antes do clique que provoca a transicao.
-            1. Comeca online com a luz visualmente ligada.
-            2. Forca falha de HA/Z2M.
-            3. Faz o clique que desencadeia a ida para offline.
-            4. Regista se esse clique teve ou nao efeito util na carga.
+            Estado inicial a observar: sistema em offline, lampada acabou de voltar a receber alimentacao.
+            1. Garante que o sistema esta em offline com fallback ativo.
+            2. Restaura a alimentacao da lampada.
+            3. Nos primeiros segundos, faz cliques curtos e controlados.
+            4. Observa no log o bloqueio temporario e o momento em que os comandos voltam a ser aceites.
+            """,
+        ),
+        (
+            "MAN-05",
+            "Cliques rapidos em transicao",
+            """
+            Estado inicial a observar: luz ligada e sistema prestes a fazer uma transicao online/offline.
+            1. Introduz uma transicao real de estado.
+            2. Faz dois cliques rapidos durante essa transicao.
+            3. Observa o estado final da carga e o log do Shelly.
             """,
         ),
         (
@@ -750,14 +761,34 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             """,
         ),
         (
-            "MAN-07",
-            "Sem reconfiguracoes desnecessarias em modos estaveis",
+            "MAN-07A",
+            "Sem reconfiguracoes detached desnecessarias em online estavel",
             """
-            Estado inicial a observar: comeca com a luz ligada, tanto em online estavel como em offline estavel.
-            1. Em online estavel, confirma visualmente que a luz comeca ligada.
-            2. Faz varios cliques espacados.
-            3. Observa se surgem reconfiguracoes detached repetidas.
-            4. Repete o mesmo em offline estavel para flip, outra vez com a luz inicialmente ligada.
+            Estado inicial a observar: luz ligada, HA online e sistema ja estabilizado em detached.
+            1. Confirma visualmente que a luz comeca ligada.
+            2. Faz varios cliques espacados mantendo o sistema em online estavel.
+            3. Observa se surgem reconfiguracoes detached repetidas sem transicao real.
+            """,
+        ),
+        (
+            "MAN-07B",
+            "Sem reconfiguracoes flip desnecessarias em offline estavel",
+            """
+            Estado inicial a observar: luz ligada, HA/Z2M indisponiveis e sistema ja estabilizado em flip.
+            1. Confirma visualmente que a luz comeca ligada.
+            2. Faz varios cliques espacados mantendo o sistema em offline estavel.
+            3. Observa se surgem reconfiguracoes flip repetidas sem transicao real.
+            """,
+        ),
+        (
+            "MAN-08",
+            "Clique durante retry ou instabilidade temporaria",
+            """
+            Estado inicial a observar: luz ligada e falha temporaria preparada para provocar retry.
+            1. Comeca online.
+            2. Introduz uma falha temporaria que provoque retry.
+            3. Durante a janela entre a primeira falha e o retry, volta a clicar no interruptor.
+            4. Observa logs, estado final da carga e tempo de recuperacao.
             """,
         ),
     ]
