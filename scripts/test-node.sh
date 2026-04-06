@@ -1,4 +1,4 @@
 #!/usr/bin/env sh
 set -eu
 
-node --test tests/specs/*.test.js
+FORCE_COLOR=1 node --test --test-reporter=spec tests/specs/*.test.js

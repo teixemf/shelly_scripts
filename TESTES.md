@@ -34,6 +34,8 @@ Se preferires nao usar o VS Code, podes correr os mesmos testes num container ef
 ./scripts/test-in-docker.sh
 ```
 
+Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORCE_COLOR=1`, para tornar mais visivel na CLI o que passou e o que falhou.
+
 ## Matriz de testes automatizaveis
 
 | ID | Tipo | HWD | Cenario | Setup | Acao | Esperado |

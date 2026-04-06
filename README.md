@@ -19,6 +19,8 @@ make test
 
 Esse alvo tenta primeiro usar um Node local compativel com `node --test`; se nao existir, ou se a versao for insuficiente, faz fallback automatico para Docker com Node 22
 
+Os runners incluidos usam o reporter `spec` com `FORCE_COLOR=1`, para que o output destaque melhor testes passados e falhados, incluindo quando corres a suite em Docker.
+
 ## Dev Container
 
 Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto num container com Node 22, `git` e `ripgrep`.
