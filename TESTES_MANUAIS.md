@@ -4,11 +4,26 @@ Este ficheiro lista cenários que **não** podem ser validados de forma fiável 
 
 ## Pré-condições
 
-- Script `shelly_scripts/ha_watchdog.js` instalado no Shelly Plus 1.
+- Script de teste `TEST-ha_watchdog` carregado no Shelly Plus 1, tipicamente via `make deploy`.
 - Interruptor físico ligado ao `input:0`.
 - Lâmpada Zigbee ligada através do relay do Shelly.
 - Home Assistant e Zigbee2MQTT acessíveis para cenários online.
 - Log em tempo real do Shelly disponível para observar mensagens.
+
+## Fluxo recomendado
+
+Para o trabalho diario em hardware, o fluxo recomendado e usar:
+
+```bash
+make deploy test
+```
+
+A CLI assistida cobre as verificacoes automaticas seguras por API e guia o developer nos passos fisicos que continuam a exigir observacao humana.
+
+Importante:
+
+- o fluxo normal nao deve fazer cortes automaticos repetidos do relay
+- a caracterizacao do limiar de factory reset da lampada Zigbee fica fora desta bateria e deve usar uma lampada de teste dedicada
 
 ## Como interpretar os testes
 

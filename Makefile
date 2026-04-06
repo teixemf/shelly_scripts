@@ -1,10 +1,37 @@
-.PHONY: test
+.NOTPARALLEL:
+
+.PHONY: deploy test test-local characterize-relay-reset-window
 
 TEST_SPECS_DIR := tests/specs
 TEST_SUPPORT_DIR := tests/runtime
 MIN_NODE_MAJOR := 18
+PYTHON ?= python3
+SHELLY_HELPER := scripts/shelly_cli.py
+SHELLY_SCRIPT_PATH ?= shelly_scripts/ha_watchdog.js
+SHELLY_USER ?= admin
 
-test:
+deploy:
+	@$(PYTHON) $(SHELLY_HELPER) deploy \
+		--host "$${SHELLY_HOST}" \
+		--user "$${SHELLY_USER:-$(SHELLY_USER)}" \
+		--password "$${SHELLY_PASSWORD}" \
+		--script-path "$(SHELLY_SCRIPT_PATH)" \
+		--ha-domain "$${HA_DOMAIN}" \
+		--ha-port "$${HA_PORT}" \
+		--ha-token "$${HA_TOKEN}"
+
+test: 
+	@if [ -n "$${SHELLY_HOST}" ]; then \
+		$(PYTHON) $(SHELLY_HELPER) test \
+			--host "$${SHELLY_HOST}" \
+			--user "$${SHELLY_USER:-$(SHELLY_USER)}" \
+			--password "$${SHELLY_PASSWORD}" \
+			--script-path "$(SHELLY_SCRIPT_PATH)"; \
+	else \
+		$(MAKE) test-local; \
+	fi
+
+test-local:
 	@test -d "$(TEST_SPECS_DIR)" || { \
 		echo "Erro: diretoria '$(TEST_SPECS_DIR)' nao encontrada."; \
 		exit 1; \
@@ -27,3 +54,10 @@ test:
 		echo "Erro: e necessario Node >= $(MIN_NODE_MAJOR) ou Docker para correr os testes."; \
 		exit 1; \
 	fi
+
+characterize-relay-reset-window:
+	@$(PYTHON) $(SHELLY_HELPER) characterize-relay-reset-window \
+		--host "$${SHELLY_HOST}" \
+		--user "$${SHELLY_USER:-$(SHELLY_USER)}" \
+		--password "$${SHELLY_PASSWORD}" \
+		--script-path "$(SHELLY_SCRIPT_PATH)"

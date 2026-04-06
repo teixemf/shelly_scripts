@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Helper interno para deploy e testes assistidos em Shelly Gen2+."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import textwrap
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+DEFAULT_SCRIPT_PATH = Path("shelly_scripts/ha_watchdog.js")
+DEFAULT_TIMEOUT = 10
+PUT_CODE_CHUNK_SIZE = 1024
+REQUIRED_METHODS = (
+    "Script.List",
+    "Script.Create",
+    "Script.PutCode",
+    "Script.SetConfig",
+    "Script.GetStatus",
+    "Script.Start",
+    "Script.Stop",
+    "Switch.GetConfig",
+    "Switch.GetStatus",
+    "Input.GetStatus",
+)
+
+
+class ShellyCliError(RuntimeError):
+    """Erro previsivel do fluxo de CLI."""
+
+
+@dataclass
+class CaseResult:
+    case_id: str
+    mode: str
+    title: str
+    status: str
+    notes: str = ""
+
+
+class ShellyRpcClient:
+    def __init__(self, host: str, user: str, password: str, timeout: int = DEFAULT_TIMEOUT):
+        self.host = host
+        self.user = user
+        self.password = password
+        self.timeout = timeout
+        self.base_url = f"http://{host}"
+        self.rpc_url = f"{self.base_url}/rpc"
+
+        password_mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        password_mgr.add_password(None, self.base_url, user, password)
+        password_mgr.add_password(None, self.rpc_url, user, password)
+        handler = urllib.request.HTTPDigestAuthHandler(password_mgr)
+        self.opener = urllib.request.build_opener(handler)
+
+    def rpc(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        payload: dict[str, Any] = {
+            "id": int(time.time() * 1000) % 1000000,
+            "src": "codex-cli",
+            "method": method,
+        }
+        if params is not None:
+            payload["params"] = params
+
+        request = urllib.request.Request(
+            self.rpc_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
+        try:
+            with self.opener.open(request, timeout=self.timeout) as response:
+                body = response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            details = exc.read().decode("utf-8", errors="replace")
+            raise ShellyCliError(f"RPC HTTP {exc.code} em {method}: {details}") from exc
+        except urllib.error.URLError as exc:
+            raise ShellyCliError(f"Falha de ligacao ao Shelly em {self.host}: {exc}") from exc
+
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise ShellyCliError(f"Resposta JSON invalida em {method}: {body}") from exc
+
+        if "error" in data:
+            error = data["error"]
+            code = error.get("code", "?")
+            message = error.get("message", "erro RPC sem mensagem")
+            raise ShellyCliError(f"RPC {method} falhou ({code}): {message}")
+
+        if "result" in data:
+            return data["result"]
+        if "params" in data:
+            return data["params"]
+        return data
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Deploy e testes assistidos para Shelly Gen2+."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--host", default=os.getenv("SHELLY_HOST"), help="IP ou hostname do Shelly")
+    common.add_argument("--user", default=os.getenv("SHELLY_USER", "admin"), help="Utilizador do Shelly")
+    common.add_argument(
+        "--password",
+        default=os.getenv("SHELLY_PASSWORD"),
+        help="Password do Shelly",
+    )
+    common.add_argument(
+        "--script-path",
+        default=os.getenv("SHELLY_SCRIPT_PATH", str(DEFAULT_SCRIPT_PATH)),
+        help="Ficheiro JS a carregar/testar",
+    )
+    common.add_argument(
+        "--script-name",
+        default=os.getenv("SHELLY_SCRIPT_NAME"),
+        help="Nome remoto do script. Default: TEST-<basename>",
+    )
+    common.add_argument(
+        "--timeout",
+        type=int,
+        default=int(os.getenv("SHELLY_TIMEOUT", str(DEFAULT_TIMEOUT))),
+        help="Timeout HTTP em segundos",
+    )
+
+    deploy = subparsers.add_parser("deploy", parents=[common], help="Faz deploy do script de teste")
+    deploy.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
+    deploy.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
+    deploy.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
+
+    test = subparsers.add_parser("test", parents=[common], help="Corre testes assistidos em CLI")
+
+    characterize = subparsers.add_parser(
+        "characterize-relay-reset-window",
+        parents=[common],
+        help="Experiencia assistida para caracterizar o risco de factory reset",
+    )
+
+    return parser.parse_args()
+
+
+def require(value: str | None, env_name: str) -> str:
+    if value:
+        return value
+    raise ShellyCliError(f"Variavel obrigatoria em falta: {env_name}")
+
+
+def load_script_source(script_path: Path) -> str:
+    if not script_path.exists():
+        raise ShellyCliError(f"Ficheiro de script nao encontrado: {script_path}")
+    return script_path.read_text(encoding="utf-8")
+
+
+def derive_remote_name(script_path: Path, explicit_name: str | None) -> str:
+    if explicit_name:
+        return explicit_name
+    return f"TEST-{script_path.stem}"
+
+
+def render_script(script_path: Path, ha_domain: str, ha_port: str, ha_token: str) -> str:
+    port = parse_port(ha_port)
+    source = load_script_source(script_path)
+    header = (
+        "// Configuracao injectada pelo deploy assistido.\n"
+        f"const ha_token = {json.dumps(ha_token)};\n"
+        f"const ha_port = {port};\n"
+        f"const ha_domain = {json.dumps(ha_domain)};\n\n"
+    )
+    return header + source
+
+
+def parse_port(raw_port: str) -> int:
+    try:
+        port = int(raw_port)
+    except (TypeError, ValueError) as exc:
+        raise ShellyCliError(f"HA_PORT invalida: {raw_port}") from exc
+    if port < 1 or port > 65535:
+        raise ShellyCliError(f"HA_PORT fora de intervalo: {port}")
+    return port
+
+
+def ensure_required_methods(methods: list[str]) -> None:
+    missing = [method for method in REQUIRED_METHODS if method not in methods]
+    if missing:
+        raise ShellyCliError(
+            "Dispositivo sem RPCs necessarias para este fluxo: " + ", ".join(missing)
+        )
+
+
+def ensure_supported_device(config: dict[str, Any]) -> None:
+    if "switch:0" not in config or "input:0" not in config:
+        raise ShellyCliError(
+            "Dispositivo incompativel com o perfil esperado (falta switch:0 ou input:0)."
+        )
+
+
+def get_device_snapshot(client: ShellyRpcClient) -> dict[str, Any]:
+    device_info = client.rpc("Shelly.GetDeviceInfo")
+    methods = client.rpc("Shelly.ListMethods")
+    config = client.rpc("Shelly.GetConfig")
+    method_list = methods["methods"] if isinstance(methods, dict) else methods
+    ensure_required_methods(method_list)
+    ensure_supported_device(config)
+    return {
+        "device_info": device_info,
+        "methods": method_list,
+        "config": config,
+    }
+
+
+def print_device_banner(snapshot: dict[str, Any], remote_name: str) -> None:
+    info = snapshot["device_info"]
+    print("=" * 72)
+    print("Shelly alvo")
+    print(f"- Nome remoto do script: {remote_name}")
+    print(f"- Modelo: {info.get('model', 'desconhecido')}")
+    print(f"- App: {info.get('app', 'desconhecida')}")
+    print(f"- Firmware: {info.get('fw_id', 'desconhecido')}")
+    print(f"- ID: {info.get('id', 'desconhecido')}")
+    print("=" * 72)
+
+
+def list_scripts(client: ShellyRpcClient) -> list[dict[str, Any]]:
+    result = client.rpc("Script.List")
+    if isinstance(result, dict) and "scripts" in result:
+        return result["scripts"]
+    if isinstance(result, list):
+        return result
+    raise ShellyCliError(f"Formato inesperado de Script.List: {result}")
+
+
+def get_or_create_script(client: ShellyRpcClient, remote_name: str) -> dict[str, Any]:
+    for script in list_scripts(client):
+        if script.get("name") == remote_name:
+            return script
+
+    created = client.rpc("Script.Create", {"name": remote_name})
+    script_id = created.get("id")
+    if script_id is None:
+        raise ShellyCliError(f"Script.Create nao devolveu id: {created}")
+
+    return {"id": script_id, "name": remote_name}
+
+
+def stop_script_if_running(client: ShellyRpcClient, script_id: int) -> None:
+    status = client.rpc("Script.GetStatus", {"id": script_id})
+    if status.get("running"):
+        client.rpc("Script.Stop", {"id": script_id})
+
+
+def upload_script_code(client: ShellyRpcClient, script_id: int, code: str) -> None:
+    for index in range(0, len(code), PUT_CODE_CHUNK_SIZE):
+        chunk = code[index:index + PUT_CODE_CHUNK_SIZE]
+        params = {
+            "id": script_id,
+            "code": chunk,
+            "append": index != 0,
+        }
+        result = client.rpc("Script.PutCode", params)
+        if "len" not in result:
+            raise ShellyCliError(f"Script.PutCode devolveu resposta inesperada: {result}")
+
+
+def configure_and_start_script(client: ShellyRpcClient, script_id: int) -> dict[str, Any]:
+    client.rpc("Script.SetConfig", {"id": script_id, "config": {"enable": True}})
+    client.rpc("Script.Start", {"id": script_id})
+    for _ in range(5):
+        status = client.rpc("Script.GetStatus", {"id": script_id})
+        if status.get("running"):
+            return status
+        time.sleep(0.2)
+    raise ShellyCliError(f"O script nao arrancou corretamente: {status}")
+
+
+def deploy(args: argparse.Namespace) -> int:
+    script_path = Path(args.script_path)
+    remote_name = derive_remote_name(script_path, args.script_name)
+    client = ShellyRpcClient(
+        require(args.host, "SHELLY_HOST"),
+        args.user,
+        require(args.password, "SHELLY_PASSWORD"),
+        args.timeout,
+    )
+    snapshot = get_device_snapshot(client)
+    print_device_banner(snapshot, remote_name)
+
+    rendered = render_script(
+        script_path,
+        require(args.ha_domain, "HA_DOMAIN"),
+        require(args.ha_port, "HA_PORT"),
+        require(args.ha_token, "HA_TOKEN"),
+    )
+
+    script = get_or_create_script(client, remote_name)
+    script_id = script["id"]
+    print(f"A preparar deploy para o slot {script_id} ({remote_name})...")
+    stop_script_if_running(client, script_id)
+    upload_script_code(client, script_id, rendered)
+    status = configure_and_start_script(client, script_id)
+
+    print("Deploy concluido com sucesso.")
+    print(f"- Slot: {script_id}")
+    print(f"- Nome remoto: {remote_name}")
+    print(f"- Running: {status.get('running')}")
+    return 0
+
+
+def rpc_case(case_id: str, title: str, fn) -> CaseResult:
+    try:
+        notes = fn()
+    except ShellyCliError as exc:
+        return CaseResult(case_id, "AUTO", title, "FAIL", str(exc))
+    except Exception as exc:  # pragma: no cover - fallback defensivo
+        return CaseResult(case_id, "AUTO", title, "FAIL", f"Erro inesperado: {exc}")
+
+    return CaseResult(case_id, "AUTO", title, "PASS", notes or "")
+
+
+def prompt_case_result(case_id: str, title: str, instructions: str) -> CaseResult:
+    print("-" * 72)
+    print(f"[ASSISTIDO] {case_id} - {title}")
+    print(textwrap.dedent(instructions).strip())
+
+    while True:
+        answer = input("Resultado [PASS/FAIL/SKIP]: ").strip().upper()
+        if answer in {"PASS", "FAIL", "SKIP"}:
+            break
+        print("Valor invalido. Usa PASS, FAIL ou SKIP.")
+
+    notes = input("Notas curtas (opcional): ").strip()
+    return CaseResult(case_id, "ASSISTIDO", title, answer, notes)
+
+
+def get_named_script(client: ShellyRpcClient, remote_name: str) -> dict[str, Any]:
+    for script in list_scripts(client):
+        if script.get("name") == remote_name:
+            return script
+    raise ShellyCliError(f"Script remoto nao encontrado: {remote_name}")
+
+
+def fetch_eval_snapshot(client: ShellyRpcClient, script_id: int) -> dict[str, Any]:
+    result = client.rpc(
+        "Script.Eval",
+        {
+            "id": script_id,
+            "code": (
+                "JSON.stringify({"
+                "online_status:typeof online_status==='undefined' ? null : online_status,"
+                "current_mode:typeof current_mode==='undefined' ? null : current_mode,"
+                "is_processing:typeof is_processing==='undefined' ? null : is_processing,"
+                "pending_state:typeof pending_state==='undefined' ? null : pending_state,"
+                "last_processed_state:typeof last_processed_state==='undefined' ? null : last_processed_state,"
+                "zigbee_initializing:typeof zigbee_initializing==='undefined' ? null : zigbee_initializing"
+                "})"
+            ),
+        },
+    )
+
+    value = result.get("value") if isinstance(result, dict) else result
+    if value in (None, ""):
+        raise ShellyCliError(f"Script.Eval sem resultado util: {result}")
+
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ShellyCliError(f"Script.Eval devolveu JSON invalido: {value}") from exc
+
+
+def print_runtime_snapshot(client: ShellyRpcClient, script_id: int) -> None:
+    print("- Estado RPC atual")
+    switch_cfg = client.rpc("Switch.GetConfig", {"id": 0})
+    switch_status = client.rpc("Switch.GetStatus", {"id": 0})
+    input_status = client.rpc("Input.GetStatus", {"id": 0})
+    script_status = client.rpc("Script.GetStatus", {"id": script_id})
+    print(f"  switch.in_mode: {switch_cfg.get('in_mode')}")
+    print(f"  switch.output: {switch_status.get('output')}")
+    print(f"  input.state: {input_status.get('state')}")
+    print(f"  script.running: {script_status.get('running')}")
+    try:
+        snapshot = fetch_eval_snapshot(client, script_id)
+        print(f"  runtime: {json.dumps(snapshot, ensure_ascii=True)}")
+    except ShellyCliError as exc:
+        print(f"  runtime: indisponivel ({exc})")
+
+
+def print_summary(results: list[CaseResult]) -> None:
+    print("\n" + "=" * 72)
+    print("Resumo final")
+    for result in results:
+        note_suffix = f" | {result.notes}" if result.notes else ""
+        print(
+            f"- [{result.mode}] {result.case_id} {result.status}: "
+            f"{result.title}{note_suffix}"
+        )
+    print("=" * 72)
+
+
+def exit_code_from_results(results: list[CaseResult]) -> int:
+    if any(result.status == "FAIL" for result in results):
+        return 1
+    return 0
+
+
+def run_assisted_tests(args: argparse.Namespace) -> int:
+    script_path = Path(args.script_path)
+    remote_name = derive_remote_name(script_path, args.script_name)
+    client = ShellyRpcClient(
+        require(args.host, "SHELLY_HOST"),
+        args.user,
+        require(args.password, "SHELLY_PASSWORD"),
+        args.timeout,
+    )
+
+    snapshot = get_device_snapshot(client)
+    print_device_banner(snapshot, remote_name)
+    script = get_named_script(client, remote_name)
+    script_id = script["id"]
+
+    results: list[CaseResult] = []
+
+    def auto_running() -> str:
+        status = client.rpc("Script.GetStatus", {"id": script_id})
+        if not status.get("running"):
+            raise ShellyCliError(f"Script remoto parado: {status}")
+        return f"slot={script_id}, running={status.get('running')}"
+
+    def auto_components() -> str:
+        switch_cfg = client.rpc("Switch.GetConfig", {"id": 0})
+        switch_status = client.rpc("Switch.GetStatus", {"id": 0})
+        input_status = client.rpc("Input.GetStatus", {"id": 0})
+        return (
+            f"in_mode={switch_cfg.get('in_mode')}, "
+            f"output={switch_status.get('output')}, "
+            f"input_state={input_status.get('state')}"
+        )
+
+    def auto_eval_snapshot() -> str:
+        runtime = fetch_eval_snapshot(client, script_id)
+        return json.dumps(runtime, ensure_ascii=True)
+
+    results.append(rpc_case("AUTO-CLI-01", "Script remoto ativo", auto_running))
+    results.append(rpc_case("AUTO-CLI-02", "Estado observavel de switch/input", auto_components))
+    results.append(rpc_case("AUTO-CLI-03", "Snapshot por Script.Eval", auto_eval_snapshot))
+
+    print_runtime_snapshot(client, script_id)
+
+    assisted_cases = [
+        (
+            "MAN-01",
+            "Modo online mantem controlo no HA (detached)",
+            """
+            1. Garante que HA e Zigbee2MQTT estao online.
+            2. Clica uma vez no interruptor fisico.
+            3. Confirma que a lampada nao perde alimentacao fisica.
+            4. Observa no log do Shelly se o sistema ficou em online/detached.
+            """,
+        ),
+        (
+            "MAN-02",
+            "Queda de HA/Z2M ativa fallback local (flip)",
+            """
+            1. Desliga HA ou simula indisponibilidade do endpoint.
+            2. Clica no interruptor para forcar uma verificacao.
+            3. Observa a transicao para offline e a configuracao para flip.
+            4. Faz um clique seguinte para confirmar controlo local.
+            """,
+        ),
+        (
+            "MAN-03",
+            "UX do clique que provoca a transicao para offline",
+            """
+            1. Comeca online.
+            2. Forca falha de HA/Z2M.
+            3. Faz o clique que desencadeia a ida para offline.
+            4. Regista se esse clique teve ou nao efeito util na carga.
+            """,
+        ),
+        (
+            "MAN-06",
+            "Regresso a online apos fallback",
+            """
+            1. Coloca o sistema em offline com fallback ativo.
+            2. Restabelece HA/Z2M.
+            3. Aguarda o proximo ciclo ou clica no interruptor.
+            4. Confirma regresso a detached.
+            """,
+        ),
+        (
+            "MAN-07",
+            "Sem reconfiguracoes desnecessarias em modos estaveis",
+            """
+            1. Em online estavel, faz varios cliques espacados.
+            2. Observa se surgem reconfiguracoes detached repetidas.
+            3. Repete o mesmo em offline estavel para flip.
+            """,
+        ),
+    ]
+
+    for case_id, title, instructions in assisted_cases:
+        print_runtime_snapshot(client, script_id)
+        results.append(prompt_case_result(case_id, title, instructions))
+
+    print_summary(results)
+    return exit_code_from_results(results)
+
+
+def run_characterization(args: argparse.Namespace) -> int:
+    require(args.host, "SHELLY_HOST")
+    require(args.password, "SHELLY_PASSWORD")
+
+    if os.getenv("ALLOW_RELAY_CHARACTERIZATION") != "YES":
+        raise ShellyCliError(
+            "Caracterizacao bloqueada. Define ALLOW_RELAY_CHARACTERIZATION=YES "
+            "e usa apenas uma lampada de teste dedicada."
+        )
+
+    print("=" * 72)
+    print("Caracterizacao assistida do risco de factory reset")
+    print("Este fluxo NAO faz cortes automaticos do relay.")
+    print("Usa apenas uma lampada de teste dedicada.")
+    print("=" * 72)
+
+    confirmation = input("Confirmas que estas a usar uma lampada de teste? [yes/no]: ").strip().lower()
+    if confirmation != "yes":
+        raise ShellyCliError("Caracterizacao cancelada pelo utilizador.")
+
+    rounds: list[dict[str, str]] = []
+    while True:
+        cycles = input("Numero de ciclos testado nesta ronda (ou ENTER para terminar): ").strip()
+        if not cycles:
+            break
+        interval = input("Intervalo entre ciclos em segundos: ").strip()
+        print(
+            "Executa agora manualmente os ciclos no hardware. "
+            "Nao uses o setup principal."
+        )
+        outcome = input("Resultado observado [OK/RESET/RISCO/STOP]: ").strip().upper()
+        notes = input("Notas curtas (opcional): ").strip()
+        rounds.append(
+            {
+                "cycles": cycles,
+                "interval": interval,
+                "outcome": outcome,
+                "notes": notes,
+            }
+        )
+        if outcome in {"RESET", "STOP"}:
+            break
+
+    print("\nResumo da caracterizacao")
+    for index, round_info in enumerate(rounds, start=1):
+        note_suffix = f" | {round_info['notes']}" if round_info["notes"] else ""
+        print(
+            f"- Ronda {index}: ciclos={round_info['cycles']}, "
+            f"intervalo={round_info['interval']}s, "
+            f"resultado={round_info['outcome']}{note_suffix}"
+        )
+    if not rounds:
+        print("- Nenhuma ronda registada.")
+    return 0
+
+
+def main() -> int:
+    args = parse_args()
+    try:
+        if args.command == "deploy":
+            return deploy(args)
+        if args.command == "test":
+            return run_assisted_tests(args)
+        if args.command == "characterize-relay-reset-window":
+            return run_characterization(args)
+        raise ShellyCliError(f"Comando desconhecido: {args.command}")
+    except ShellyCliError as exc:
+        print(f"Erro: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

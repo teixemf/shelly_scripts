@@ -21,6 +21,48 @@ Esse alvo tenta primeiro usar um Node local compativel com `node --test`; se nao
 
 Os runners incluidos usam o reporter `spec` com `FORCE_COLOR=1`, para que o output destaque melhor testes passados e falhados, incluindo quando corres a suite em Docker.
 
+## Deploy e testes assistidos em Shelly real
+
+O fluxo de hardware passa agora pelo `Makefile`:
+
+```bash
+make deploy
+make deploy test
+```
+
+O alvo `deploy` carrega para o Shelly uma copia de teste do script com nome remoto `TEST-<basename>`, sem reescrever o ficheiro do repositorio. O alvo `test`, quando `SHELLY_HOST` estiver definido, abre uma CLI assistida para o developer validar os passos fisicos no dispositivo real.
+
+Variaveis esperadas no ambiente:
+
+- `SHELLY_HOST`
+- `SHELLY_PASSWORD`
+- `SHELLY_USER` (opcional, default `admin`)
+- `HA_DOMAIN`
+- `HA_PORT`
+- `HA_TOKEN`
+
+Exemplo:
+
+```bash
+export SHELLY_HOST=192.168.1.50
+export SHELLY_PASSWORD='xxxxx'
+export HA_DOMAIN=homeassistant.local
+export HA_PORT=8123
+export HA_TOKEN='xxxxx'
+make deploy test
+```
+
+O fluxo normal de `make deploy test` nao faz sequencias automaticas de cortes repetidos no relay, para reduzir o risco de factory reset da lampada Zigbee.
+
+Se for preciso estudar esse limite, existe um fluxo separado e assistido:
+
+```bash
+export ALLOW_RELAY_CHARACTERIZATION=YES
+make characterize-relay-reset-window
+```
+
+Esse alvo deve ser usado apenas com uma lampada de teste dedicada.
+
 ## Dev Container
 
 Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto num container com Node 22, `git` e `ripgrep`.

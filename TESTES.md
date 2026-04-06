@@ -74,6 +74,39 @@ Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das 
 | HW-06 | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em modos fixos | Repetir cliques ja em online e ja em offline | Nao observar reconfiguracoes repetitivas desnecessarias |
 | HW-07 | Manual obrigatorio | HWD-001/HWD-002/HWD-003 | Clique durante retry/instabilidade | Introduzir falha intermitente e clicar durante o retry | O sistema nao fica preso e prevalece o ultimo comando |
 
+## Fluxo assistido em CLI
+
+Para Shelly real, o fluxo recomendado do dia a dia passa a ser:
+
+```bash
+make deploy test
+```
+
+Esse comando:
+
+- faz deploy de uma copia de teste do script com nome remoto `TEST-<basename>`
+- valida o dispositivo e o estado observavel por RPC
+- abre uma CLI assistida para o developer registar `PASS`, `FAIL` ou `SKIP` nos cenarios fisicos
+
+O fluxo assistido nao altera `ha_watchdog.js` para testes e nao automatiza sequencias repetidas de cortes do relay.
+
+## Caracterizacao do risco de factory reset
+
+O estudo do numero maximo de ciclos e do intervalo entre ciclos admissivel para a lampada Zigbee **nao** faz parte de `make deploy test`.
+
+Esse trabalho fica isolado em:
+
+```bash
+ALLOW_RELAY_CHARACTERIZATION=YES make characterize-relay-reset-window
+```
+
+Regras:
+
+- usar apenas uma lampada de teste dedicada
+- executar de forma assistida
+- nao correr no setup principal
+- registar ciclos, intervalo e resultado observado
+
 ## Ficheiros de teste
 
 - `shelly_scripts/ha_watchdog.js`: script principal de producao, mantido sem adaptacoes para testes

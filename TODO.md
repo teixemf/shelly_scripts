@@ -128,6 +128,14 @@ Contexto: este script corre num Shelly Plus 1, por isso as prioridades sao robus
 - Abordagem sugerida: manter placeholders neutros e corretos, sem expor segredos reais.
 - Conclusao esperada: a secao de configuracao continua segura e mais clara para manutencao.
 
+### HWD-205 - Avaliar configuracao por KVS no futuro
+
+- Onde aparece: fluxo de deploy/testes em Shelly real
+- Problema: hoje a configuracao de `ha_domain`, `ha_port` e `ha_token` e injectada no deploy para manter alteracoes pequenas e explicitas.
+- Porque importa: KVS permitiria separar configuracao por equipamento sem gerar codigo remoto diferente.
+- Abordagem sugerida: manter a estrategia actual de injectar configuracao no upload e avaliar uma migracao futura para KVS apenas quando houver beneficio operacional claro.
+- Conclusao esperada: a opcao fica documentada sem forcar um refactor agora.
+
 ## Ordem sugerida de implementacao
 
 1. HWD-004
