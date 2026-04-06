@@ -8,12 +8,13 @@ MIN_NODE_MAJOR := 18
 PYTHON ?= python3
 SHELLY_HELPER := scripts/shelly_cli.py
 SHELLY_SCRIPT_PATH ?= shelly_scripts/ha_watchdog.js
-SHELLY_USER ?= admin
+ENV_FILE ?= .env
 
 deploy:
 	@$(PYTHON) $(SHELLY_HELPER) deploy \
+		--env-file "$(ENV_FILE)" \
 		--host "$${SHELLY_HOST}" \
-		--user "$${SHELLY_USER:-$(SHELLY_USER)}" \
+		--user "$${SHELLY_USER}" \
 		--password "$${SHELLY_PASSWORD}" \
 		--script-path "$(SHELLY_SCRIPT_PATH)" \
 		--ha-domain "$${HA_DOMAIN}" \
@@ -21,10 +22,11 @@ deploy:
 		--ha-token "$${HA_TOKEN}"
 
 test: 
-	@if [ -n "$${SHELLY_HOST}" ]; then \
+	@if [ -n "$${SHELLY_HOST}" ] || { [ -f "$(ENV_FILE)" ] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?SHELLY_HOST=' "$(ENV_FILE)"; }; then \
 		$(PYTHON) $(SHELLY_HELPER) test \
+			--env-file "$(ENV_FILE)" \
 			--host "$${SHELLY_HOST}" \
-			--user "$${SHELLY_USER:-$(SHELLY_USER)}" \
+			--user "$${SHELLY_USER}" \
 			--password "$${SHELLY_PASSWORD}" \
 			--script-path "$(SHELLY_SCRIPT_PATH)"; \
 	else \
@@ -57,7 +59,8 @@ test-local:
 
 characterize-relay-reset-window:
 	@$(PYTHON) $(SHELLY_HELPER) characterize-relay-reset-window \
+		--env-file "$(ENV_FILE)" \
 		--host "$${SHELLY_HOST}" \
-		--user "$${SHELLY_USER:-$(SHELLY_USER)}" \
+		--user "$${SHELLY_USER}" \
 		--password "$${SHELLY_PASSWORD}" \
 		--script-path "$(SHELLY_SCRIPT_PATH)"

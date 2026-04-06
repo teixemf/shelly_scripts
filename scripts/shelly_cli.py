@@ -9,7 +9,9 @@ import os
 import sys
 import textwrap
 import time
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,11 +20,13 @@ from typing import Any
 
 DEFAULT_SCRIPT_PATH = Path("shelly_scripts/ha_watchdog.js")
 DEFAULT_TIMEOUT = 10
-PUT_CODE_CHUNK_SIZE = 1024
+PUT_CODE_CHUNK_SIZE = 900
 REQUIRED_METHODS = (
     "Script.List",
     "Script.Create",
+    "Script.Delete",
     "Script.PutCode",
+    "Script.GetCode",
     "Script.SetConfig",
     "Script.GetStatus",
     "Script.Start",
@@ -47,7 +51,13 @@ class CaseResult:
 
 
 class ShellyRpcClient:
-    def __init__(self, host: str, user: str, password: str, timeout: int = DEFAULT_TIMEOUT):
+    def __init__(
+        self,
+        host: str,
+        user: str | None,
+        password: str | None,
+        timeout: int = DEFAULT_TIMEOUT,
+    ):
         self.host = host
         self.user = user
         self.password = password
@@ -55,11 +65,13 @@ class ShellyRpcClient:
         self.base_url = f"http://{host}"
         self.rpc_url = f"{self.base_url}/rpc"
 
-        password_mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-        password_mgr.add_password(None, self.base_url, user, password)
-        password_mgr.add_password(None, self.rpc_url, user, password)
-        handler = urllib.request.HTTPDigestAuthHandler(password_mgr)
-        self.opener = urllib.request.build_opener(handler)
+        handlers = []
+        if user is not None or password is not None:
+            password_mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+            password_mgr.add_password(None, self.base_url, user or "", password or "")
+            password_mgr.add_password(None, self.rpc_url, user or "", password or "")
+            handlers.append(urllib.request.HTTPDigestAuthHandler(password_mgr))
+        self.opener = urllib.request.build_opener(*handlers)
 
     def rpc(self, method: str, params: dict[str, Any] | None = None) -> Any:
         payload: dict[str, Any] = {
@@ -103,16 +115,111 @@ class ShellyRpcClient:
             return data["params"]
         return data
 
+    def get(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        query = urllib.parse.urlencode(
+            encode_rpc_query_params(params or {}),
+            quote_via=urllib.parse.quote,
+        )
+        url = f"{self.base_url}/rpc/{method}"
+        if query:
+            url += f"?{query}"
 
-def parse_args() -> argparse.Namespace:
+        request = urllib.request.Request(url, method="GET")
+
+        try:
+            with self.opener.open(request, timeout=self.timeout) as response:
+                body = response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            details = exc.read().decode("utf-8", errors="replace")
+            raise ShellyCliError(f"RPC HTTP {exc.code} em {method}: {details}") from exc
+        except urllib.error.URLError as exc:
+            raise ShellyCliError(f"Falha de ligacao ao Shelly em {self.host}: {exc}") from exc
+
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise ShellyCliError(f"Resposta JSON invalida em {method}: {body}") from exc
+
+        if "error" in data:
+            error = data["error"]
+            code = error.get("code", "?")
+            message = error.get("message", "erro RPC sem mensagem")
+            raise ShellyCliError(f"RPC {method} falhou ({code}): {message}")
+
+        if "result" in data:
+            return data["result"]
+        if "params" in data:
+            return data["params"]
+        return data
+
+
+def encode_rpc_query_params(params: dict[str, Any]) -> dict[str, str]:
+    return {key: encode_rpc_query_value(value) for key, value in params.items()}
+
+
+def encode_rpc_query_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return str(value)
+
+
+def parse_env_file(env_file: str | None) -> None:
+    if not env_file:
+        return
+
+    path = Path(env_file)
+    if not path.exists():
+        return
+
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].strip()
+        if "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or key in os.environ:
+            continue
+        if value and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        os.environ[key] = value
+
+
+def bootstrap_env(argv: list[str]) -> None:
+    bootstrap = argparse.ArgumentParser(add_help=False)
+    bootstrap.add_argument("--env-file", default=os.getenv("ENV_FILE", ".env"))
+    known_args, _ = bootstrap.parse_known_args(argv)
+    parse_env_file(known_args.env_file)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    if argv is None:
+        argv = sys.argv[1:]
+
+    bootstrap_env(argv)
+
     parser = argparse.ArgumentParser(
         description="Deploy e testes assistidos para Shelly Gen2+."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--env-file",
+        default=os.getenv("ENV_FILE", ".env"),
+        help="Ficheiro .env opcional com defaults para este comando",
+    )
     common.add_argument("--host", default=os.getenv("SHELLY_HOST"), help="IP ou hostname do Shelly")
-    common.add_argument("--user", default=os.getenv("SHELLY_USER", "admin"), help="Utilizador do Shelly")
+    common.add_argument("--user", default=os.getenv("SHELLY_USER"), help="Utilizador do Shelly")
     common.add_argument(
         "--password",
         default=os.getenv("SHELLY_PASSWORD"),
@@ -148,13 +255,38 @@ def parse_args() -> argparse.Namespace:
         help="Experiencia assistida para caracterizar o risco de factory reset",
     )
 
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def require(value: str | None, env_name: str) -> str:
-    if value:
-        return value
-    raise ShellyCliError(f"Variavel obrigatoria em falta: {env_name}")
+def normalize_optional(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def prefer_non_empty(value: str | None, env_name: str) -> str | None:
+    normalized = normalize_optional(value)
+    if normalized is not None:
+        return normalized
+    return normalize_optional(os.getenv(env_name))
+
+
+def resolve_credentials(user: str | None, password: str | None) -> tuple[str | None, str | None]:
+    normalized_user = prefer_non_empty(user, "SHELLY_USER")
+    normalized_password = prefer_non_empty(password, "SHELLY_PASSWORD")
+
+    if normalized_password and not normalized_user:
+        normalized_user = "admin"
+
+    return normalized_user, normalized_password
+
+
+def resolve_required(value: str | None, env_name: str) -> str:
+    resolved = prefer_non_empty(value, env_name)
+    if resolved is None:
+        raise ShellyCliError(f"Variavel obrigatoria em falta: {env_name}")
+    return resolved
 
 
 def load_script_source(script_path: Path) -> str:
@@ -178,7 +310,13 @@ def render_script(script_path: Path, ha_domain: str, ha_port: str, ha_token: str
         f"const ha_port = {port};\n"
         f"const ha_domain = {json.dumps(ha_domain)};\n\n"
     )
-    return header + source
+    return make_transport_safe(header + source)
+
+
+def make_transport_safe(source: str) -> str:
+    normalized = unicodedata.normalize("NFKD", source)
+    ascii_only = normalized.encode("ascii", "ignore").decode("ascii")
+    return ascii_only
 
 
 def parse_port(raw_port: str) -> int:
@@ -260,17 +398,125 @@ def stop_script_if_running(client: ShellyRpcClient, script_id: int) -> None:
         client.rpc("Script.Stop", {"id": script_id})
 
 
+def recreate_named_script(client: ShellyRpcClient, remote_name: str) -> dict[str, Any]:
+    existing = None
+    for script in list_scripts(client):
+        if script.get("name") == remote_name:
+            existing = script
+            break
+
+    if existing is not None:
+        stop_script_if_running(client, existing["id"])
+        client.rpc("Script.Delete", {"id": existing["id"]})
+
+    return get_or_create_script(client, remote_name)
+
+
 def upload_script_code(client: ShellyRpcClient, script_id: int, code: str) -> None:
-    for index in range(0, len(code), PUT_CODE_CHUNK_SIZE):
-        chunk = code[index:index + PUT_CODE_CHUNK_SIZE]
-        params = {
-            "id": script_id,
-            "code": chunk,
-            "append": index != 0,
-        }
+    for index, chunk in enumerate(split_code_chunks(code, PUT_CODE_CHUNK_SIZE)):
+        write_script_chunk(client, script_id, chunk, append=index != 0)
+
+    verify_uploaded_code(client, script_id, code)
+
+
+def should_retry_put_code_via_get(exc: ShellyCliError) -> bool:
+    message = str(exc)
+    return "Script.PutCode" in message and "argument 'code'" in message
+
+
+def write_script_chunk(
+    client: ShellyRpcClient,
+    script_id: int,
+    chunk: str,
+    append: bool,
+) -> None:
+    params = {
+        "id": script_id,
+        "code": chunk,
+        "append": append,
+    }
+    try:
         result = client.rpc("Script.PutCode", params)
-        if "len" not in result:
-            raise ShellyCliError(f"Script.PutCode devolveu resposta inesperada: {result}")
+    except ShellyCliError as exc:
+        if not should_retry_put_code_via_get(exc):
+            raise
+        result = client.get("Script.PutCode", params)
+    if "len" not in result:
+        raise ShellyCliError(f"Script.PutCode devolveu resposta inesperada: {result}")
+
+
+def verify_uploaded_code(client: ShellyRpcClient, script_id: int, expected_code: str) -> None:
+    chunks: list[str] = []
+    offset = 0
+
+    while True:
+        result = client.rpc("Script.GetCode", {"id": script_id, "offset": offset})
+        data = result.get("data")
+        left = result.get("left")
+
+        if data is None or left is None:
+            raise ShellyCliError(f"Script.GetCode devolveu resposta inesperada: {result}")
+
+        chunks.append(data)
+        offset += len(data)
+
+        if left == 0:
+            break
+
+    remote_code = "".join(chunks)
+    if remote_code != expected_code:
+        expected_bytes = len(expected_code.encode("utf-8"))
+        remote_bytes = len(remote_code.encode("utf-8"))
+        mismatch_at = first_mismatch_index(expected_code, remote_code)
+        expected_excerpt = expected_code[mismatch_at:mismatch_at + 80]
+        remote_excerpt = remote_code[mismatch_at:mismatch_at + 80]
+        raise ShellyCliError(
+            "O codigo remoto verificado com Script.GetCode nao coincide com o render local. "
+            f"expected_chars={len(expected_code)}, remote_chars={len(remote_code)}, "
+            f"expected_bytes={expected_bytes}, remote_bytes={remote_bytes}, "
+            f"mismatch_at={mismatch_at}, "
+            f"expected_excerpt={expected_excerpt!r}, remote_excerpt={remote_excerpt!r}"
+        )
+
+
+def first_mismatch_index(expected_code: str, remote_code: str) -> int:
+    limit = min(len(expected_code), len(remote_code))
+    for index in range(limit):
+        if expected_code[index] != remote_code[index]:
+            return index
+    return limit
+
+
+def split_code_chunks(code: str, max_bytes: int) -> list[str]:
+    chunks: list[str] = []
+    current_chars: list[str] = []
+    current_size = 0
+
+    for char in code:
+        encoded = char.encode("utf-8")
+        encoded_size = len(encoded)
+
+        if encoded_size > max_bytes:
+            raise ShellyCliError(
+                "Encontrado um caractere maior do que o limite de chunk UTF-8."
+            )
+
+        if current_chars and current_size + encoded_size > max_bytes:
+            chunks.append("".join(current_chars))
+            current_chars = [char]
+            current_size = encoded_size
+            continue
+
+        current_chars.append(char)
+        current_size += encoded_size
+
+    if current_chars:
+        chunks.append("".join(current_chars))
+
+    if not chunks:
+        raise ShellyCliError("O script ficou vazio apos o render do deploy.")
+
+    return chunks
 
 
 def configure_and_start_script(client: ShellyRpcClient, script_id: int) -> dict[str, Any]:
@@ -287,10 +533,11 @@ def configure_and_start_script(client: ShellyRpcClient, script_id: int) -> dict[
 def deploy(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_remote_name(script_path, args.script_name)
+    auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
-        require(args.host, "SHELLY_HOST"),
-        args.user,
-        require(args.password, "SHELLY_PASSWORD"),
+        resolve_required(args.host, "SHELLY_HOST"),
+        auth_user,
+        auth_password,
         args.timeout,
     )
     snapshot = get_device_snapshot(client)
@@ -298,15 +545,14 @@ def deploy(args: argparse.Namespace) -> int:
 
     rendered = render_script(
         script_path,
-        require(args.ha_domain, "HA_DOMAIN"),
-        require(args.ha_port, "HA_PORT"),
-        require(args.ha_token, "HA_TOKEN"),
+        resolve_required(args.ha_domain, "HA_DOMAIN"),
+        resolve_required(args.ha_port, "HA_PORT"),
+        resolve_required(args.ha_token, "HA_TOKEN"),
     )
 
-    script = get_or_create_script(client, remote_name)
+    script = recreate_named_script(client, remote_name)
     script_id = script["id"]
     print(f"A preparar deploy para o slot {script_id} ({remote_name})...")
-    stop_script_if_running(client, script_id)
     upload_script_code(client, script_id, rendered)
     status = configure_and_start_script(client, script_id)
 
@@ -416,10 +662,11 @@ def exit_code_from_results(results: list[CaseResult]) -> int:
 def run_assisted_tests(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_remote_name(script_path, args.script_name)
+    auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
-        require(args.host, "SHELLY_HOST"),
-        args.user,
-        require(args.password, "SHELLY_PASSWORD"),
+        resolve_required(args.host, "SHELLY_HOST"),
+        auth_user,
+        auth_password,
         args.timeout,
     )
 
@@ -517,8 +764,8 @@ def run_assisted_tests(args: argparse.Namespace) -> int:
 
 
 def run_characterization(args: argparse.Namespace) -> int:
-    require(args.host, "SHELLY_HOST")
-    require(args.password, "SHELLY_PASSWORD")
+    resolve_required(args.host, "SHELLY_HOST")
+    resolve_credentials(args.user, args.password)
 
     if os.getenv("ALLOW_RELAY_CHARACTERIZATION") != "YES":
         raise ShellyCliError(
