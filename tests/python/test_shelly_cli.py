@@ -4,10 +4,13 @@ import unittest
 from contextlib import contextmanager
 
 from scripts.shelly_cli import (
+    AssistedTestAbort,
     ShellyCliError,
     ShellyRpcClient,
     encode_rpc_query_params,
+    fetch_eval_snapshot,
     make_transport_safe,
+    normalize_case_answer,
     split_code_chunks,
     upload_script_code,
 )
@@ -64,6 +67,13 @@ class UploadRecordingClient:
         else:
             self.remote_code = params["code"]
         return {"len": len(self.remote_code)}
+
+
+class EvalClient:
+    def rpc(self, method, params=None):
+        if method != "Script.Eval":
+            raise AssertionError(f"RPC inesperada: {method}")
+        return {"result": '{"online_status":1,"current_mode":"online"}'}
 
 
 class ShellyCliTests(unittest.TestCase):
@@ -129,6 +139,15 @@ class ShellyCliTests(unittest.TestCase):
 
         self.assertEqual(sanitized, 'print(" acao util")\n// FUNCAO\n')
         self.assertTrue(sanitized.isascii())
+
+    def test_fetch_eval_snapshot_accepts_result_string(self):
+        snapshot = fetch_eval_snapshot(EvalClient(), 6)
+        self.assertEqual(snapshot["online_status"], 1)
+        self.assertEqual(snapshot["current_mode"], "online")
+
+    def test_normalize_case_answer_accepts_abort(self):
+        with self.assertRaises(AssistedTestAbort):
+            normalize_case_answer("abort")
 
 
 if __name__ == "__main__":

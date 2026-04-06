@@ -41,6 +41,10 @@ class ShellyCliError(RuntimeError):
     """Erro previsivel do fluxo de CLI."""
 
 
+class AssistedTestAbort(RuntimeError):
+    """Aborta a sessao de testes assistidos por pedido do developer."""
+
+
 @dataclass
 class CaseResult:
     case_id: str
@@ -370,6 +374,14 @@ def print_device_banner(snapshot: dict[str, Any], remote_name: str) -> None:
     print("=" * 72)
 
 
+def print_test_session_header(snapshot: dict[str, Any], remote_name: str) -> None:
+    print("=" * 72)
+    print("Testes assistidos em Shelly real")
+    print(f"- Script remoto: {remote_name}")
+    print("- Usa ABORT para terminar a sessao a qualquer momento.")
+    print("=" * 72)
+
+
 def list_scripts(client: ShellyRpcClient) -> list[dict[str, Any]]:
     result = client.rpc("Script.List")
     if isinstance(result, dict) and "scripts" in result:
@@ -574,16 +586,33 @@ def rpc_case(case_id: str, title: str, fn) -> CaseResult:
     return CaseResult(case_id, "AUTO", title, "PASS", notes or "")
 
 
+def normalize_case_answer(answer: str) -> str:
+    normalized = answer.strip().upper()
+    if normalized in {"ABORT", "A", "Q", "QUIT", "EXIT"}:
+        raise AssistedTestAbort("Sessao de testes abortada pelo developer.")
+    if normalized in {"PASS", "FAIL", "SKIP"}:
+        return normalized
+    raise ValueError("Valor invalido.")
+
+
 def prompt_case_result(case_id: str, title: str, instructions: str) -> CaseResult:
     print("-" * 72)
     print(f"[ASSISTIDO] {case_id} - {title}")
     print(textwrap.dedent(instructions).strip())
+    print("Escreve PASS, FAIL, SKIP ou ABORT.")
 
     while True:
-        answer = input("Resultado [PASS/FAIL/SKIP]: ").strip().upper()
-        if answer in {"PASS", "FAIL", "SKIP"}:
+        try:
+            raw_answer = input("Resultado [PASS/FAIL/SKIP/ABORT]: ")
+        except EOFError as exc:
+            raise AssistedTestAbort("Sessao de testes abortada por fim de input.") from exc
+        try:
+            answer = normalize_case_answer(raw_answer)
             break
-        print("Valor invalido. Usa PASS, FAIL ou SKIP.")
+        except AssistedTestAbort:
+            raise
+        except ValueError:
+            print("Valor invalido. Usa PASS, FAIL, SKIP ou ABORT.")
 
     notes = input("Notas curtas (opcional): ").strip()
     return CaseResult(case_id, "ASSISTIDO", title, answer, notes)
@@ -614,7 +643,11 @@ def fetch_eval_snapshot(client: ShellyRpcClient, script_id: int) -> dict[str, An
         },
     )
 
-    value = result.get("value") if isinstance(result, dict) else result
+    value = None
+    if isinstance(result, dict):
+        value = result.get("value", result.get("result"))
+    else:
+        value = result
     if value in (None, ""):
         raise ShellyCliError(f"Script.Eval sem resultado util: {result}")
 
@@ -624,21 +657,35 @@ def fetch_eval_snapshot(client: ShellyRpcClient, script_id: int) -> dict[str, An
         raise ShellyCliError(f"Script.Eval devolveu JSON invalido: {value}") from exc
 
 
-def print_runtime_snapshot(client: ShellyRpcClient, script_id: int) -> None:
-    print("- Estado RPC atual")
+def collect_runtime_snapshot(client: ShellyRpcClient, script_id: int) -> dict[str, Any]:
     switch_cfg = client.rpc("Switch.GetConfig", {"id": 0})
     switch_status = client.rpc("Switch.GetStatus", {"id": 0})
     input_status = client.rpc("Input.GetStatus", {"id": 0})
     script_status = client.rpc("Script.GetStatus", {"id": script_id})
-    print(f"  switch.in_mode: {switch_cfg.get('in_mode')}")
-    print(f"  switch.output: {switch_status.get('output')}")
-    print(f"  input.state: {input_status.get('state')}")
-    print(f"  script.running: {script_status.get('running')}")
+    snapshot = {
+        "switch_in_mode": switch_cfg.get("in_mode"),
+        "switch_output": switch_status.get("output"),
+        "input_state": input_status.get("state"),
+        "script_running": script_status.get("running"),
+    }
     try:
-        snapshot = fetch_eval_snapshot(client, script_id)
-        print(f"  runtime: {json.dumps(snapshot, ensure_ascii=True)}")
+        snapshot["runtime"] = fetch_eval_snapshot(client, script_id)
     except ShellyCliError as exc:
-        print(f"  runtime: indisponivel ({exc})")
+        snapshot["runtime_error"] = str(exc)
+    return snapshot
+
+
+def print_runtime_snapshot(client: ShellyRpcClient, script_id: int) -> None:
+    snapshot = collect_runtime_snapshot(client, script_id)
+    print("- Estado RPC atual")
+    print(f"  switch.in_mode: {snapshot['switch_in_mode']}")
+    print(f"  switch.output: {snapshot['switch_output']}")
+    print(f"  input.state: {snapshot['input_state']}")
+    print(f"  script.running: {snapshot['script_running']}")
+    if "runtime" in snapshot:
+        print(f"  runtime: {json.dumps(snapshot['runtime'], ensure_ascii=True)}")
+    else:
+        print(f"  runtime: indisponivel ({snapshot['runtime_error']})")
 
 
 def print_summary(results: list[CaseResult]) -> None:
@@ -671,7 +718,7 @@ def run_assisted_tests(args: argparse.Namespace) -> int:
     )
 
     snapshot = get_device_snapshot(client)
-    print_device_banner(snapshot, remote_name)
+    print_test_session_header(snapshot, remote_name)
     script = get_named_script(client, remote_name)
     script_id = script["id"]
 
@@ -755,9 +802,14 @@ def run_assisted_tests(args: argparse.Namespace) -> int:
         ),
     ]
 
-    for case_id, title, instructions in assisted_cases:
-        print_runtime_snapshot(client, script_id)
-        results.append(prompt_case_result(case_id, title, instructions))
+    try:
+        for case_id, title, instructions in assisted_cases:
+            results.append(prompt_case_result(case_id, title, instructions))
+    except AssistedTestAbort as exc:
+        print("")
+        print(str(exc))
+        print_summary(results)
+        return 130
 
     print_summary(results)
     return exit_code_from_results(results)
