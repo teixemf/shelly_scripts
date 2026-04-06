@@ -98,6 +98,23 @@ test('AUTO-03: falha HTTP faz retry no mesmo ciclo antes de concluir offline', (
   assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
 });
 
+test('AUTO-03B: resposta explicita de Zigbee2MQTT desconectado entra logo em offline sem retry', () => {
+  const runtime = createFakeRuntime({ inputState: false });
+  loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+  runtime.emitInputState(true);
+
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"off"}' });
+
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
+  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
+  assert.equal(countCalls(runtime, 'Switch.Toggle'), 1);
+  assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
+});
+
 test('AUTO-04: estado duplicado e ignorado sem novo processamento', () => {
   const runtime = createFakeRuntime();
   loadHaWatchdog(runtime);

@@ -43,6 +43,7 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-01 | Regressao base | - | Arranque do script | Script carrega no runtime fake | Avaliar o ficheiro | Faz um `HTTP.Request` inicial e agenda o timer recorrente inicial de arranque |
 | AUTO-02 | Regressao base | - | Clique com sistema online | Resposta HTTP `200` com `state=on` | Clique no interruptor | Mantem relay ligado e aplica `detached` |
 | AUTO-03 | Alvo P0 | HWD-003 | Falha HTTP com retry | Estado inicial online | Clique e primeira resposta falha | O resultado final so e entregue apos o retry, sem transicao offline intermédia |
+| AUTO-03B | Alvo P0 | HWD-003/HWD-005 | Estado `off` confirmado pelo HA sem retry | Estado inicial online | Clique e resposta HTTP `200` com `state=off` | Entra logo em `offline`, sem esperar pelo retry |
 | AUTO-04 | Regressao base | - | Evento duplicado | Ultimo estado ja processado igual ao novo | Novo evento com o mesmo estado | Ignora o evento e nao faz novo `HTTP.Request` |
 | AUTO-05 | Regressao base | - | Varios cliques durante `is_processing` | Primeiro comando ainda em curso | Emitir pelo menos tres estados seguidos | Guarda apenas o ultimo `pending_state` e processa-o no fim |
 | AUTO-06 | Alvo P0 | HWD-005 | Primeira transicao para offline | Estado inicial online | Clique seguido de falha e retry falhado | Configura `flip`, ativa `zigbee_initializing` e liberta depois do timeout |

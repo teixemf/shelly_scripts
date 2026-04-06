@@ -74,9 +74,11 @@ function startOnlineCheckRequest() {
 
 function processHttpResponse(result, error_code, error) {
    const old_status = online_status;
+   let should_retry = false;
    
    if (error_code !== 0) {
       online_status = 0;
+      should_retry = true;
       print("❌ Home Assistant OFFLINE - Connection error: " + error_code);
       
    } else if (result && result.code === 200) {
@@ -102,11 +104,12 @@ function processHttpResponse(result, error_code, error) {
       
    } else {
       online_status = 0;
+      should_retry = true;
       print("❌ Resposta HTTP inesperada: " + (result ? result.code : "null"));
    }
    
    // Retry logic
-   if (online_status === 0 && retry_count === 0) {
+   if (online_status === 0 && should_retry && retry_count === 0) {
       check_in_flight = false;
       retry_count = 1;
       print("🔄 Tentando novamente em 2s...");
