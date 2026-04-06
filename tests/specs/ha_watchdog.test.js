@@ -206,13 +206,13 @@ test('AUTO-09: dois consumidores do mesmo check recebem resultado sem perder cal
   runtime.advanceBy(300000);
 
   assert.equal(runtime.getPendingHttpCount(), 1);
-  assert.equal(countCalls(runtime, 'HTTP.Request'), httpBeforeOverlap + 2);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), httpBeforeOverlap + 1);
 
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
   finishCommandWindow(runtime);
 
   assert.equal(runtime.getPendingHttpCount(), 0);
-  assert.equal(countCalls(runtime, 'HTTP.Request'), httpBeforeOverlap + 2);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), httpBeforeOverlap + 1);
   assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: ONLINE'), 1);
   assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
 });

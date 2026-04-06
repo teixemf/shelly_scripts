@@ -49,6 +49,7 @@ let zigbee_initializing = false;
 let current_mode = "unknown";
 const command_process_time = 1500;
 const zigbee_init_time = 3000;
+let check_in_flight = false;
 let online_check_callback = null;
 let offline_mode_since = 0;
 
@@ -92,19 +93,21 @@ function processHttpResponse(result, error_code, error) {
    
    // Retry logic
    if (online_status === 0 && retry_count === 0) {
+      check_in_flight = false;
       retry_count = 1;
       print("🔄 Tentando novamente em 2s...");
       Timer.set(2000, false, do_online_check);
       return;
    }
    
+   check_in_flight = false;
    retry_count = 0;
    
    if (old_status !== online_status) {
       print("🔄 Estado mudou: " + old_status + " -> " + online_status);
       updateTimer();
    }
-   
+
    if (online_check_callback !== null) {
       const callback = online_check_callback;
       online_check_callback = null;
@@ -121,6 +124,12 @@ function do_online_check(callback){
    if (callback) {
       online_check_callback = callback;
    }
+
+   if (check_in_flight) {
+      return;
+   }
+
+   check_in_flight = true;
    
    Shelly.call("HTTP.Request", {
       method: "GET",
