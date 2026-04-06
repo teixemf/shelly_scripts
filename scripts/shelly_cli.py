@@ -382,6 +382,17 @@ def print_test_session_header(snapshot: dict[str, Any], remote_name: str) -> Non
     print("=" * 72)
 
 
+def print_test_preconditions() -> None:
+    print("Condicoes iniciais antes de comecar:")
+    print("- O script TEST-ha_watchdog deve estar carregado e a correr no Shelly.")
+    print("- O interruptor fisico deve estar ligado ao input:0.")
+    print("- A lampada Zigbee deve estar ligada atraves do relay do Shelly.")
+    print("- O log do Shelly deve estar aberto para observacao em tempo real.")
+    print("- Para comecar a bateria, assume-se estado inicial online: HA e Zigbee2MQTT acessiveis.")
+    print("- Durante os testes normais, evita sequencias repetidas de cortes do relay.")
+    print("")
+
+
 def list_scripts(client: ShellyRpcClient) -> list[dict[str, Any]]:
     result = client.rpc("Script.List")
     if isinstance(result, dict) and "scripts" in result:
@@ -719,6 +730,7 @@ def run_assisted_tests(args: argparse.Namespace) -> int:
 
     snapshot = get_device_snapshot(client)
     print_test_session_header(snapshot, remote_name)
+    print_test_preconditions()
     script = get_named_script(client, remote_name)
     script_id = script["id"]
 

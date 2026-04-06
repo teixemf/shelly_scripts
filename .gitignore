@@ -2,3 +2,7 @@
 !.gitignore
 !.vscode/
 !.devcontainer/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
