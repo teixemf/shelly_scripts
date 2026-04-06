@@ -46,7 +46,7 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-04 | Regressao base | - | Evento duplicado | Ultimo estado ja processado igual ao novo | Novo evento com o mesmo estado | Ignora o evento e nao faz novo `HTTP.Request` |
 | AUTO-05 | Regressao base | - | Varios cliques durante `is_processing` | Primeiro comando ainda em curso | Emitir pelo menos tres estados seguidos | Guarda apenas o ultimo `pending_state` e processa-o no fim |
 | AUTO-06 | Alvo P0 | HWD-005 | Primeira transicao para offline | Estado inicial online | Clique seguido de falha e retry falhado | Configura `flip`, ativa `zigbee_initializing` e liberta depois do timeout |
-| AUTO-06B | Alvo P0 | HWD-005 | Primeiro clique util na entrada em offline | Estado inicial online com relay ligado | Clique `OFF` seguido de falha e retry falhado | A transicao para `flip` aplica logo o estado local pedido na carga |
+| AUTO-06B | Alvo P0 | HWD-005 | Primeiro clique util na entrada em offline | Estado inicial online com relay ligado | Clique seguido de falha e retry falhado | A transicao para `flip` reaplica logo o toggle local do clique na carga |
 | AUTO-07 | Alvo P0 | HWD-004 | Offline estavel sem reconfiguracao repetida | Ja esta em modo offline | Novo clique com HA ainda offline | Nao volta a chamar `Switch.SetConfig(flip)` |
 | AUTO-08 | Alvo P0 | HWD-001 | Serializacao de checks HTTP | Timer, clique e retry disputam o fluxo | Provocar sobreposicao de pedidos | Nunca existe mais de um `HTTP.Request` pendente |
 | AUTO-09 | Alvo P0 | HWD-002 | Multiplos consumidores do mesmo check | Timer e comando pedem verificacao sobreposta | Responder a um unico check | Todos recebem o mesmo resultado sem perda de callback |

@@ -236,8 +236,8 @@ function processCommand(state) {
       if (online_status === 0) {
          // MODO OFFLINE
          if (setOfflineModeIfNeeded()) {
-            print("💡 Aplicando estado local do clique inicial: " + (state ? "ON" : "OFF"));
-            Shelly.call("Switch.Set", {'id': 0, "on": state});
+            print("💡 Reaplicando o toggle local do clique inicial");
+            Shelly.call("Switch.Toggle", {'id': 0});
          }
          
       } else {
@@ -245,10 +245,10 @@ function processCommand(state) {
          const coming_from_offline = current_mode === "offline";
          setOnlineModeIfNeeded();
 
-         if (!coming_from_offline || state) {
+         if (!coming_from_offline) {
             Shelly.call("Switch.Set", {'id': 0, "on": true});
          } else {
-            print("💡 Clique OFF em recuperacao para online - nao forco religar a carga");
+            print("💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
          }
       }
       

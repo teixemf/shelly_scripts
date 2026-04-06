@@ -162,17 +162,17 @@ test('AUTO-06: primeira transicao offline configura flip e termina bloqueio Zigb
 });
 
 test('AUTO-06B: clique que provoca a entrada em offline aplica logo o estado local pedido', () => {
-  const runtime = createFakeRuntime();
+  const runtime = createFakeRuntime({ inputState: false });
   loadHaWatchdog(runtime);
 
   completeInitialOnlineCheck(runtime);
   assert.equal(runtime.getSwitchOutput(), true);
 
-  enterOfflineMode(runtime, false);
+  enterOfflineMode(runtime, true);
 
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.equal(runtime.getSwitchOutput(), false);
-  assert.ok(getCalls(runtime, 'Switch.Set').some((call) => call.params.on === false));
+  assert.equal(countCalls(runtime, 'Switch.Toggle'), 1);
 });
 
 test('AUTO-07: novo clique em offline estavel nao reconfigura flip outra vez', () => {
@@ -402,12 +402,19 @@ test('AUTO-17B: clique OFF que devolve conectividade nao religa a carga ao volta
   loadHaWatchdog(runtime);
 
   completeInitialOnlineCheck(runtime);
-  enterOfflineMode(runtime, true);
+  enterOfflineMode(runtime, false);
   finishCommandWindow(runtime);
   waitForOfflineSafetyWindow(runtime);
 
   assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+  assert.equal(runtime.getSwitchOutput(), false);
+  runtime.emitInputState(true);
   assert.equal(runtime.getSwitchOutput(), true);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+  runtime.advanceBy(2000);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+  finishCommandWindow(runtime);
+
   const setOnCallsBeforeRecovery = getCalls(runtime, 'Switch.Set').filter(
     (call) => call.params.on === true
   ).length;

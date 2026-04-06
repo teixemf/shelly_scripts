@@ -68,6 +68,12 @@ function createFakeRuntime(options = {}) {
       return;
     }
 
+    if (method === 'Switch.Toggle') {
+      switchOutput = !switchOutput;
+      if (typeof cb === 'function') cb({ output: switchOutput }, 0, null);
+      return;
+    }
+
     if (method === 'Switch.GetStatus') {
       if (typeof cb === 'function') cb({ output: switchOutput }, 0, null);
       return;
@@ -118,11 +124,13 @@ function createFakeRuntime(options = {}) {
   }
 
   function emitInputState(state) {
-    inputState = !!state;
+    const nextInputState = !!state;
 
-    if (switchConfig.in_mode === 'flip') {
-      switchOutput = inputState;
+    if (switchConfig.in_mode === 'flip' && nextInputState !== inputState) {
+      switchOutput = !switchOutput;
     }
+
+    inputState = nextInputState;
 
     const event = {
       component: 'input:0',
