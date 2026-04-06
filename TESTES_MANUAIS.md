@@ -217,3 +217,16 @@ Este ficheiro lista cenários que **não** podem ser validados de forma fiável 
 - Versão/commit do script testado
 - Logs relevantes do Shelly
 - Observações de UX: atrasos, clique perdido, comportamento inesperado
+
+## Fecho da HWD-005
+
+Para considerar `HWD-005` encerrada neste projeto, a validacao manual deve incluir pelo menos:
+
+- `MAN-02` para confirmar a transicao tecnica para `offline`
+- `MAN-03` para registar a UX do clique que provoca a transicao
+- `MAN-04` para garantir que a protecao Zigbee continua coerente
+
+Interpretacao do resultado:
+
+- se o clique que provoca a ida para `offline` ja tiver efeito util na carga, a tarefa pode ser fechada sem alteracao adicional de logica
+- se esse clique continuar a ser "perdido", a tarefa nao deve ser dada como concluida apenas com testes locais; deve abrir follow-up de logica no `ha_watchdog.js` com nova validacao em hardware
