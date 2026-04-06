@@ -57,6 +57,8 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-15 | Alvo P0 | HWD-001/HWD-002 | Clique durante check inicial | O check de arranque ainda esta em voo | Clicar antes da primeira resposta HTTP | O comando reaproveita o resultado do check inicial sem novo pedido |
 | AUTO-16 | Alvo P0 | HWD-001/HWD-002/HWD-003 | Retry partilhado entre timer e clique | Timer e clique partilham o mesmo check | Falhar o primeiro pedido e responder no retry | O retry continua a servir todos os waiters sem abrir um segundo fluxo |
 | AUTO-17 | Alvo P0 | HWD-004/HWD-005 | Offline estavel sem reabrir bloqueio Zigbee | Ja entrou uma vez em `offline` | Novo clique mantendo HA offline | Nao repete a logica de primeira entrada nem reabre o bloqueio |
+| AUTO-18 | Alvo P0 | HWD-002 | Varios waiters no mesmo check | Dois callbacks registam-se no mesmo ciclo | Responder a um unico check manual | Todos os waiters recebem o mesmo resultado uma unica vez |
+| AUTO-19 | Alvo P0 | HWD-003 | Novo waiter durante retry pendente | Um check falha, agenda retry e recebe mais um waiter | Responder apenas no retry do mesmo ciclo | O waiter tardio espera pelo retry sem abrir um fluxo novo |
 
 Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das HWD P0, porque definem o comportamento de destino e nao apenas o comportamento atual.
 

@@ -403,3 +403,47 @@ test('AUTO-18: varios callbacks no mesmo check manual recebem o mesmo resultado'
   assert.equal(callbackB, 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
 });
+
+test('AUTO-19: callback registado durante retry pendente espera pelo mesmo ciclo', () => {
+  const runtime = createFakeRuntime();
+  const context = loadHaWatchdog(runtime);
+  let callbackA = 0;
+  let callbackB = 0;
+  let callbackC = 0;
+
+  completeInitialOnlineCheck(runtime);
+
+  context.do_online_check(() => {
+    callbackA += 1;
+  });
+  context.do_online_check(() => {
+    callbackB += 1;
+  });
+
+  assert.equal(runtime.getPendingHttpCount(), 1);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+
+  assert.equal(runtime.getPendingHttpCount(), 0);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+
+  context.do_online_check(() => {
+    callbackC += 1;
+  });
+
+  assert.equal(runtime.getPendingHttpCount(), 0);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+
+  runtime.advanceBy(2000);
+
+  assert.equal(runtime.getPendingHttpCount(), 1);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 3);
+
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+
+  assert.equal(callbackA, 1);
+  assert.equal(callbackB, 1);
+  assert.equal(callbackC, 1);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+});

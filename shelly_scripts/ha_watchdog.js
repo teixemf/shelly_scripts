@@ -51,12 +51,26 @@ const command_process_time = 1500;
 const zigbee_init_time = 3000;
 let check_in_flight = false;
 let online_check_waiters = [];
+let retry_timer = null;
 let offline_mode_since = 0;
 
 
 // ========================================
 // FUNÇÃO QUE PROCESSA A RESPOSTA HTTP
 // ========================================
+
+function startOnlineCheckRequest() {
+   check_in_flight = true;
+
+   Shelly.call("HTTP.Request", {
+      method: "GET",
+      url: ha_url,
+      timeout: http_timeout,
+      headers: {
+         "Authorization": "Bearer " + ha_token
+      }
+   }, processHttpResponse);
+}
 
 function processHttpResponse(result, error_code, error) {
    const old_status = online_status;
@@ -96,11 +110,15 @@ function processHttpResponse(result, error_code, error) {
       check_in_flight = false;
       retry_count = 1;
       print("🔄 Tentando novamente em 2s...");
-      Timer.set(2000, false, do_online_check);
+      retry_timer = Timer.set(2000, false, function() {
+         retry_timer = null;
+         startOnlineCheckRequest();
+      });
       return;
    }
    
    check_in_flight = false;
+   retry_timer = null;
    retry_count = 0;
    
    if (old_status !== online_status) {
@@ -128,20 +146,11 @@ function do_online_check(callback){
       online_check_waiters.push(callback);
    }
 
-   if (check_in_flight) {
+   if (check_in_flight || retry_timer !== null) {
       return;
    }
 
-   check_in_flight = true;
-   
-   Shelly.call("HTTP.Request", {
-      method: "GET",
-      url: ha_url, 
-      timeout: http_timeout,
-      headers: {
-         "Authorization": "Bearer " + ha_token
-      }
-   }, processHttpResponse);
+   startOnlineCheckRequest();
 }
 
 
