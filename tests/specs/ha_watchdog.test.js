@@ -378,3 +378,28 @@ test('AUTO-17: offline estavel nao reabre bloqueio Zigbee nem repete a mensagem 
   assert.equal(countLogs(runtime, 'Primeira vez em modo offline'), 1);
   assert.equal(countLogs(runtime, 'Bloqueio de seguranca terminado'), 1);
 });
+
+test('AUTO-18: varios callbacks no mesmo check manual recebem o mesmo resultado', () => {
+  const runtime = createFakeRuntime();
+  const context = loadHaWatchdog(runtime);
+  let callbackA = 0;
+  let callbackB = 0;
+
+  completeInitialOnlineCheck(runtime);
+
+  context.do_online_check(() => {
+    callbackA += 1;
+  });
+  context.do_online_check(() => {
+    callbackB += 1;
+  });
+
+  assert.equal(runtime.getPendingHttpCount(), 1);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+
+  assert.equal(callbackA, 1);
+  assert.equal(callbackB, 1);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+});

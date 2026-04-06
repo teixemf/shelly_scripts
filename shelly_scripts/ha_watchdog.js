@@ -50,7 +50,7 @@ let current_mode = "unknown";
 const command_process_time = 1500;
 const zigbee_init_time = 3000;
 let check_in_flight = false;
-let online_check_callback = null;
+let online_check_waiters = [];
 let offline_mode_since = 0;
 
 
@@ -108,10 +108,13 @@ function processHttpResponse(result, error_code, error) {
       updateTimer();
    }
 
-   if (online_check_callback !== null) {
-      const callback = online_check_callback;
-      online_check_callback = null;
-      callback();
+   if (online_check_waiters.length > 0) {
+      const waiters = online_check_waiters;
+      online_check_waiters = [];
+
+      for (let i = 0; i < waiters.length; i++) {
+         waiters[i]();
+      }
    }
 }
 
@@ -122,7 +125,7 @@ function processHttpResponse(result, error_code, error) {
 
 function do_online_check(callback){
    if (callback) {
-      online_check_callback = callback;
+      online_check_waiters.push(callback);
    }
 
    if (check_in_flight) {
