@@ -304,7 +304,13 @@ def derive_remote_name(script_path: Path, explicit_name: str | None) -> str:
     return f"TEST-{script_path.stem}"
 
 
-def render_script(script_path: Path, ha_domain: str, ha_port: str, ha_token: str) -> str:
+def render_script(
+    script_path: Path,
+    ha_domain: str,
+    ha_port: str,
+    ha_token: str,
+    log_verbosity: int = 3,
+) -> str:
     port = parse_port(ha_port)
     source = load_script_source(script_path)
     header = (
@@ -312,6 +318,7 @@ def render_script(script_path: Path, ha_domain: str, ha_port: str, ha_token: str
         f"const ha_token = {json.dumps(ha_token)};\n"
         f"const ha_port = {port};\n"
         f"const ha_domain = {json.dumps(ha_domain)};\n\n"
+        f"const log_verbosity = {log_verbosity};\n\n"
     )
     return header + source
 
