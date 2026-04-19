@@ -67,6 +67,8 @@ let current_check_context = null;
 let guarded_input_state = null;
 let guarded_input_until = 0;
 let startup_sync_pending = true;
+let startup_mode_probe_pending = true;
+let startup_connectivity_probe_pending = true;
 
 function logMessage(level, message) {
    if (level > log_verbosity) {
@@ -165,6 +167,7 @@ function processHttpResponse(result, error_code, error) {
    check_in_flight = false;
    retry_timer = null;
    current_check_context = null;
+   startup_connectivity_probe_pending = false;
    
    if (old_status !== online_status) {
       logMessage(LOG_INFO, "🔄 Conectividade alterada: " +
@@ -267,6 +270,29 @@ function logRpcFailure(method, error_code, error_message) {
               error_code + (error_message ? " (" + error_message + ")" : ""));
 }
 
+function detectCurrentModeFromConfig(callback) {
+   Shelly.call("Switch.GetConfig", {'id': 0}, function(result, error_code, error_message) {
+      if (error_code !== 0 || !result || !result.in_mode) {
+         logMessage(LOG_INFO, "⚠️  Arranque: sem leitura valida de Switch.GetConfig, mantenho reconciliacao por escrita");
+         callback(MODE_UNKNOWN);
+         return;
+      }
+
+      if (result.in_mode === "detached") {
+         callback(MODE_ONLINE);
+         return;
+      }
+
+      if (result.in_mode === "flip") {
+         callback(MODE_OFFLINE);
+         return;
+      }
+
+      logMessage(LOG_INFO, "⚠️  Arranque: in_mode atual nao reconhecido (" + result.in_mode + ")");
+      callback(MODE_UNKNOWN);
+   });
+}
+
 function applySwitchOutput(target_output, callback) {
    logMessage(LOG_INFO, "💡 Aplicando estado local do clique inicial: " + (target_output ? "ON" : "OFF"));
    Shelly.call("Switch.Set", {
@@ -363,7 +389,9 @@ function finishCommandCycle(state, command_succeeded) {
 }
 
 function reconcileStartupModeIfNeeded() {
-   if (!startup_sync_pending) {
+   if (!startup_sync_pending ||
+       startup_mode_probe_pending ||
+       startup_connectivity_probe_pending) {
       return;
    }
 
@@ -528,6 +556,12 @@ Shelly.addEventHandler(function(e) {
 
 logMessage(LOG_INFO, "🚀 SMART SWITCH FALLBACK - Sistema Inicializado");
 logMessage(LOG_INFO, "==============================================================");
+
+detectCurrentModeFromConfig(function(detected_mode) {
+   current_mode = detected_mode;
+   startup_mode_probe_pending = false;
+   reconcileStartupModeIfNeeded();
+});
 
 do_online_check();
 updateTimer();
