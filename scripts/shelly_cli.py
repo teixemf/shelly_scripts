@@ -712,42 +712,54 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             3. Clica uma vez no interruptor fisico.
             4. Confirma que a lampada nao perde alimentacao fisica.
             5. Observa no log do Shelly se o sistema ficou em online/detached.
+            No log, espera ver: "📡 Verificacao concluida - Estado: ONLINE".
+            Se houver transicao real para online, espera ver tambem: "⚙️  Configurando modo ONLINE (detached - HA controla)".
+            Em online ja estavel, nao precisas de voltar a ver reconfiguracao em todos os cliques.
             """,
         ),
         (
             "MAN-02",
             "Queda de HA/Z2M ativa fallback local (flip)",
             """
-            Estado inicial a observar: luz ligada antes da queda, para ser claro se perde alimentacao.
+            Estado inicial a observar: luz ligada antes da queda.
             1. Confirma visualmente que a luz comeca ligada.
             2. Desliga HA ou simula indisponibilidade do endpoint.
             3. Clica no interruptor para forcar uma verificacao.
-            4. Observa a transicao para offline e a configuracao para flip.
-            5. Regista tambem a UX do clique que provoca a transicao: se teve efeito util imediato na carga ou se so o clique seguinte passou a controlar localmente.
-            6. Faz um clique seguinte, se necessario, para confirmar controlo local.
+            4. Confirma de imediato que esse primeiro clique desliga a luz.
+            5. Observa a transicao para offline e a configuracao para flip.
+            6. Faz um clique seguinte para confirmar que o controlo local continua funcional.
+            No log, espera ver uma falha como "❌ Home Assistant OFFLINE - Connection error: ..." ou "❌ Resposta HTTP inesperada: ...".
+            Espera ver tambem: "📡 Verificacao concluida - Estado: OFFLINE" e "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
+            Se for a primeira entrada em offline, podem surgir: "📍 Primeira vez em modo offline - bloqueando 3s por seguranca" e "✅ Bloqueio de seguranca terminado - pronto para comandos".
             """,
         ),
         (
-            "MAN-04",
-            "Janela de inicializacao Zigbee",
+            "MAN-05A",
+            "Cliques rapidos na transicao para offline",
             """
-            Estado inicial a observar: sistema em offline, lampada acabou de voltar a receber alimentacao.
-            1. Garante que o sistema esta em offline com fallback ativo.
-            2. Restaura a alimentacao da lampada.
-            3. Nos primeiros segundos, faz cliques curtos e controlados.
-            4. Observa no log o bloqueio temporario e o momento em que os comandos voltam a ser aceites.
-            """,
-        ),
-        (
-            "MAN-05",
-            "Cliques rapidos em transicao",
-            """
-            Estado inicial a observar: luz ligada e sistema pronto para uma transicao real online/offline.
-            1. Prepara a transicao: por exemplo, desliga HA/Z2M se queres testar ida para offline, ou volta a liga-los se queres testar regresso a online.
+            Estado inicial a observar: luz ligada e sistema online, pronto para uma transicao real para offline.
+            1. Prepara a transicao desligando HA/Z2M ou simulando indisponibilidade do endpoint.
             2. Faz um primeiro clique para desencadear a verificacao.
             3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
-            4. Aguarda cerca de 4s para o ciclo de verificacao/retry fechar e observa o estado final da carga e os logs.
-            PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique.
+            4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
+            No log, espera ver: "▶️  NOVO COMANDO DO INTERRUPTOR", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
+            O ciclo deve acabar com "📡 Verificacao concluida - Estado: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique durante a ida para offline.
+            FAIL se o Shelly ficar bloqueado, ignorar ambos os cliques ou acabar num estado final incoerente com a sequencia.
+            """,
+        ),
+        (
+            "MAN-05B",
+            "Cliques rapidos na transicao para online",
+            """
+            Estado inicial a observar: fallback ativo, luz ligada e sistema pronto para um regresso real a online.
+            1. Prepara a transicao restabelecendo HA/Z2M.
+            2. Faz um primeiro clique para desencadear a verificacao.
+            3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
+            4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
+            No log, espera ver: "▶️  NOVO COMANDO DO INTERRUPTOR", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
+            O ciclo deve acabar com "📡 Verificacao concluida - Estado: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique durante o regresso a online.
             FAIL se o Shelly ficar bloqueado, ignorar ambos os cliques ou acabar num estado final incoerente com a sequencia.
             """,
         ),
@@ -761,6 +773,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             3. Restabelece HA/Z2M.
             4. Aguarda o proximo ciclo ou clica no interruptor.
             5. Confirma regresso a detached.
+            No log, espera ver: "✅ ONLINE - HA e Zigbee2MQTT conectados" e "📡 Verificacao concluida - Estado: ONLINE".
+            Se houver mudanca de modo, espera ver tambem: "🔄 Estado mudou: 0 -> 1" e "⚙️  Configurando modo ONLINE (detached - HA controla)".
             """,
         ),
         (
@@ -769,8 +783,10 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             """
             Estado inicial a observar: luz ligada, HA online e sistema ja estabilizado em detached.
             1. Confirma visualmente que a luz comeca ligada.
-            2. Faz varios cliques espacados mantendo o sistema em online estavel.
+            2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em online estavel.
             3. Observa se surgem reconfiguracoes detached repetidas sem transicao real.
+            No log, podes ver "▶️  NOVO COMANDO DO INTERRUPTOR", "📡 Verificacao concluida - Estado: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  Configurando modo ONLINE (detached - HA controla)".
             """,
         ),
         (
@@ -779,23 +795,29 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             """
             Estado inicial a observar: luz ligada, HA/Z2M indisponiveis e sistema ja estabilizado em flip.
             1. Confirma visualmente que a luz comeca ligada.
-            2. Faz varios cliques espacados mantendo o sistema em offline estavel.
+            2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em offline estavel.
             3. Observa se surgem reconfiguracoes flip repetidas sem transicao real.
+            No log, podes ver "▶️  NOVO COMANDO DO INTERRUPTOR", "📡 Verificacao concluida - Estado: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
             """,
         ),
         (
             "MAN-08",
-            "Clique durante retry ou instabilidade temporaria",
+            "Clique durante falha imediata e transicao para offline",
             """
-            Estado inicial a observar: luz ligada e falha temporaria preparada para provocar retry.
+            Estado inicial a observar: luz ligada e falha temporaria preparada para forcar transicao imediata para offline.
             1. Comeca online.
-            2. Introduz uma falha temporaria que provoque retry.
-            3. Faz um clique para iniciar a verificacao e espera pelo log "🔄 Tentando novamente em 2s...".
-            4. Enquanto esse retry de 2s ainda esta pendente, faz um novo clique dentro de 0.5s a 1.5s depois dessa mensagem.
-            5. Aguarda o fecho do ciclo e observa logs, estado final da carga e tempo de recuperacao.
-            PASS se o sistema recuperar sem ficar preso, sem logs contraditorios e com um estado final coerente com o ultimo clique relevante.
-            FAIL se o sistema bloquear, entrar em estados contraditorios, precisar de intervencao manual extra ou acabar num estado final incoerente.
-            SKIP se nao conseguires reproduzir de forma controlada uma falha temporaria com retry.
+            2. Introduz uma falha temporaria na verificacao de conectividade.
+            3. Faz um clique para iniciar a verificacao.
+            4. Confirma que a primeira falha faz o sistema assumir offline sem retry.
+            5. Se quiseres exercitar novo input, faz um segundo clique 0.5s a 1.5s depois da transicao para offline.
+            6. Aguarda o fecho do ciclo e observa logs, estado final da carga e tempo de recuperacao.
+            No log, espera ver uma falha como "❌ Home Assistant OFFLINE - Connection error: ..." ou "❌ Resposta HTTP inesperada: ...".
+            Espera ver tambem: "📡 Verificacao concluida - Estado: OFFLINE" e "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
+            Nao deve aparecer: "🔄 Tentando novamente em 2s...".
+            PASS se o sistema assumir offline a primeira falha, sem ficar preso, sem logs contraditorios e com um estado final coerente com o ultimo clique relevante.
+            FAIL se aparecer retry, se o sistema bloquear, entrar em estados contraditorios ou acabar num estado final incoerente.
+            SKIP se nao conseguires reproduzir de forma controlada a falha temporaria.
             """,
         ),
     ]

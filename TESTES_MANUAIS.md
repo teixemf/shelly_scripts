@@ -56,7 +56,9 @@ Importante:
 **Observar:**
 
 - O sistema deve ficar em `online`.
-- O log deve mostrar mensagens de `ONLINE` e configuração de modo `detached`.
+- O log deve mostrar `📡 Verificacao concluida - Estado: ONLINE`.
+- Se houver transição real para `online`, o log deve mostrar `⚙️  Configurando modo ONLINE (detached - HA controla)`.
+- Em `online` já estável, pode aparecer `✅ ONLINE - HA e Zigbee2MQTT conectados` sem nova reconfiguração.
 - A lâmpada não deve perder alimentação física nem dar sinais de reboot Zigbee.
 
 **PASS:** o Shelly mantém `detached` e a luz continua alimentada fisicamente.
@@ -67,60 +69,42 @@ Importante:
 
 ### MAN-02 — Queda de HA/Z2M ativa fallback local (`flip`)
 
-**Risco coberto:** `HWD-005`, incluindo a transição técnica para `offline` e a UX do clique que a provoca.
+**Risco coberto:** `HWD-005`, incluindo a transição técnica para `offline` e a exigência de que o primeiro clique após a queda tenha efeito útil imediato na carga.
 
 **Passos:**
 
-1. Com sistema online, desligar HA **ou** simular indisponibilidade do endpoint.
-2. Clicar no interruptor para forçar uma verificação.
-3. Confirmar no log a falha, o retry se existir e a transição para `offline`.
-4. Confirmar no log a configuração para `flip`.
-5. Registar se o clique que provoca a transição teve efeito útil imediato na carga.
-6. Se necessário, fazer novo clique físico para confirmar controlo local.
+1. Confirmar visualmente que a luz começa ligada.
+2. Com sistema online, desligar HA **ou** simular indisponibilidade do endpoint.
+3. Clicar no interruptor para forçar uma verificação.
+4. Confirmar de imediato que esse primeiro clique desliga a luz.
+5. Confirmar no log a falha e a transição para `offline`.
+6. Confirmar no log a configuração para `flip`.
+7. Fazer novo clique físico para confirmar que o controlo local continua funcional.
 
 **Observar:**
 
-- Este teste passa a validar tanto a mudança técnica para `offline` como a UX real do clique que a provoca.
-- O clique do passo 2 pode ou não ter efeito útil imediato na carga; esse comportamento deve ficar registado.
-- O log deve mostrar falha de ligação, eventual retry, estado `OFFLINE` e configuração de modo `flip`.
+- Este teste valida tanto a mudança técnica para `offline` como o comportamento funcional exigido no momento da transição.
+- O primeiro clique após a queda tem de desligar logo a luz; não é aceitável que só o clique seguinte passe a controlar a carga.
+- O log deve mostrar uma falha, por exemplo `❌ Home Assistant OFFLINE - Connection error: ...` ou `❌ Resposta HTTP inesperada: ...`.
+- O log deve mostrar `📡 Verificacao concluida - Estado: OFFLINE`.
+- O log deve mostrar `⚙️  Configurando modo OFFLINE (flip - controlo direto)`.
 - Se for a primeira entrada em `offline`, pode aparecer um bloqueio temporário de segurança.
-- O clique de confirmação já deve atuar como interruptor tradicional, se tiver sido necessário.
+- Se for a primeira entrada em `offline`, também podem aparecer `📍 Primeira vez em modo offline - bloqueando 3s por seguranca` e `✅ Bloqueio de seguranca terminado - pronto para comandos`.
+- O clique de confirmação deve voltar a ligar/desligar a carga como num interruptor tradicional.
 
-**PASS:** o Shelly muda para `flip`, a UX do clique de transição fica registada e o controlo local fica funcional.
+**PASS:** o primeiro clique desliga logo a luz, o Shelly muda para `flip` e o clique seguinte confirma controlo local funcional.
 
-**FAIL:** o sistema deteta a falha mas não entra em `flip`, ou entra em `flip` mas o controlo local continua sem recuperar.
-
----
-
-### MAN-04 — Janela de inicialização Zigbee
-
-**Risco coberto:** `HWD-005` e proteção de transição para fallback.
-
-**Passos:**
-
-1. Em offline, restaurar alimentação da lâmpada.
-2. Nos primeiros segundos, repetir cliques curtos.
-3. Observar logs e estabilidade do comportamento.
-
-**Observar:**
-
-- Ao restaurar alimentação, a lâmpada entra em fase de arranque Zigbee.
-- Durante os primeiros segundos, alguns cliques podem ser ignorados de forma intencional.
-- O log deve mostrar mensagens de bloqueio ou espera e, no fim, indicação de que o sistema voltou a aceitar comandos.
-
-**PASS:** o bloqueio temporário evita comportamentos erráticos durante o arranque e depois o controlo volta ao normal.
-
-**FAIL:** os cliques durante o arranque provocam comportamento instável, ou o sistema fica bloqueado para além da janela esperada.
+**FAIL:** o primeiro clique não desliga a luz, o sistema não entra em `flip`, ou o controlo local não fica funcional no clique seguinte.
 
 ---
 
-### MAN-05 — Cliques rápidos em transição
+### MAN-05A — Cliques rápidos na transição para offline
 
 **Risco coberto:** `HWD-001` e `HWD-002`.
 
 **Passos:**
 
-1. Preparar uma transição real online↔offline.
+1. Preparar uma transição real para `offline`.
 2. Fazer um primeiro clique para desencadear a verificação.
 3. Fazer um segundo clique 0.3s a 0.7s depois do primeiro, antes de surgir `COMANDO CONCLUIDO`.
 4. Aguardar cerca de 4s e observar o estado final aplicado.
@@ -128,11 +112,45 @@ Importante:
 **Observar:**
 
 - O primeiro clique deve iniciar processamento.
+- O log deve mostrar `▶️  NOVO COMANDO DO INTERRUPTOR`.
 - O segundo clique pode ficar em espera enquanto o script ainda está ocupado.
-- O log pode mostrar `Comando em espera` e depois `Processando comando pendente`.
-- O estado final da carga deve corresponder ao último clique relevante.
+- O log deve mostrar `📝 Comando em espera: ON` ou `📝 Comando em espera: OFF`.
+- Depois, o log deve mostrar `🔄 Processando comando pendente`.
+- Durante a transição, o log deve acabar por mostrar `📡 Verificacao concluida - Estado: OFFLINE`.
+- Se houver mudança de modo, o log deve mostrar `⚙️  Configurando modo OFFLINE (flip - controlo direto)`.
+- No fim do ciclo, o log deve mostrar `✅ COMANDO CONCLUIDO - Sistema pronto`.
+- O estado final da carga deve corresponder ao último clique relevante durante a ida para `offline`.
 
-**PASS:** prevalece o último estado pretendido, sem inconsistências visíveis.
+**PASS:** prevalece o último estado pretendido, sem inconsistências visíveis, durante a ida para `offline`.
+
+**FAIL:** o estado final fica desalinhado com o último clique, ou surgem efeitos contraditórios entre log e carga.
+
+---
+
+### MAN-05B — Cliques rápidos na transição para online
+
+**Risco coberto:** `HWD-001` e `HWD-002`.
+
+**Passos:**
+
+1. Preparar uma transição real para `online`, partindo de `offline` com fallback ativo.
+2. Fazer um primeiro clique para desencadear a verificação.
+3. Fazer um segundo clique 0.3s a 0.7s depois do primeiro, antes de surgir `COMANDO CONCLUIDO`.
+4. Aguardar cerca de 4s e observar o estado final aplicado.
+
+**Observar:**
+
+- O primeiro clique deve iniciar processamento.
+- O log deve mostrar `▶️  NOVO COMANDO DO INTERRUPTOR`.
+- O segundo clique pode ficar em espera enquanto o script ainda está ocupado.
+- O log deve mostrar `📝 Comando em espera: ON` ou `📝 Comando em espera: OFF`.
+- Depois, o log deve mostrar `🔄 Processando comando pendente`.
+- Durante a transição, o log deve acabar por mostrar `📡 Verificacao concluida - Estado: ONLINE`.
+- Se houver mudança de modo, o log deve mostrar `⚙️  Configurando modo ONLINE (detached - HA controla)`.
+- No fim do ciclo, o log deve mostrar `✅ COMANDO CONCLUIDO - Sistema pronto`.
+- O estado final da carga deve corresponder ao último clique relevante durante o regresso a `online`.
+
+**PASS:** prevalece o último estado pretendido, sem inconsistências visíveis, durante o regresso a `online`.
 
 **FAIL:** o estado final fica desalinhado com o último clique, ou surgem efeitos contraditórios entre log e carga.
 
@@ -152,7 +170,9 @@ Importante:
 
 - Em `offline`, o Shelly deve estar em `flip` e o controlo local deve funcionar.
 - Depois de HA/Z2M voltarem, a mudança para `online` pode só acontecer no próximo ciclo de verificação ou no próximo clique.
-- O log deve mostrar nova verificação com estado `ONLINE` e reconfiguração para `detached`.
+- O log deve mostrar `✅ ONLINE - HA e Zigbee2MQTT conectados`.
+- O log deve mostrar `📡 Verificacao concluida - Estado: ONLINE`.
+- Se houver mudança de modo, o log deve mostrar `🔄 Estado mudou: 0 -> 1` e `⚙️  Configurando modo ONLINE (detached - HA controla)`.
 
 **PASS:** o sistema regressa a `detached` e retoma o comportamento “smart”.
 
@@ -166,13 +186,15 @@ Importante:
 
 **Passos:**
 
-1. Com HA online, fazer varios cliques espaçados mantendo o sistema em `online`.
+1. Com HA online, fazer 3 a 5 cliques mantendo o sistema em `online`, com 2 a 3 segundos entre cada clique.
 2. Observar se cada clique volta a produzir logs de reconfiguração `detached`.
 
 **Observar:**
 
 - Deve existir reconfiguração nas transições reais de modo.
 - Em `online` já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
+- Em cada clique, o log pode mostrar `▶️  NOVO COMANDO DO INTERRUPTOR`, `📡 Verificacao concluida - Estado: ONLINE` e `✅ COMANDO CONCLUIDO - Sistema pronto`.
+- O que não deve aparecer repetidamente é `⚙️  Configurando modo ONLINE (detached - HA controla)` sem transição real.
 - Se o log atual ainda mostrar reconfiguração a cada evento, registar isso como evidência de comportamento por corrigir.
 
 **PASS:** a reconfiguração `detached` só aparece quando existe transição real.
@@ -188,13 +210,15 @@ Importante:
 **Passos:**
 
 1. Forçar a entrada em `offline`.
-2. Ja em `offline` estável, fazer varios cliques espaçados.
+2. Ja em `offline` estável, fazer 3 a 5 cliques com 2 a 3 segundos entre cada clique.
 3. Observar se cada clique volta a produzir logs de reconfiguração `flip`.
 
 **Observar:**
 
 - Deve existir reconfiguração nas transições reais de modo.
 - Em `offline` já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
+- Em cada clique, o log pode mostrar `▶️  NOVO COMANDO DO INTERRUPTOR`, `📡 Verificacao concluida - Estado: OFFLINE` e `✅ COMANDO CONCLUIDO - Sistema pronto`.
+- O que não deve aparecer repetidamente é `⚙️  Configurando modo OFFLINE (flip - controlo direto)` sem transição real.
 - Se o log atual ainda mostrar reconfiguração a cada evento, registar isso como evidência de comportamento por corrigir.
 
 **PASS:** a reconfiguração `flip` só aparece quando existe transição real.
@@ -203,28 +227,34 @@ Importante:
 
 ---
 
-### MAN-08 — Clique durante retry ou instabilidade temporária
+### MAN-08 — Clique durante falha imediata e transição para offline
 
 **Risco coberto:** `HWD-001`, `HWD-002` e `HWD-003`.
 
 **Passos:**
 
 1. Começar online.
-2. Introduzir uma falha temporária que provoque retry.
+2. Introduzir uma falha temporária na verificação de conectividade.
 3. Fazer um clique para iniciar a verificação.
-4. Quando surgir o log `Tentando novamente em 2s...`, voltar a clicar dentro de 0.5s a 1.5s.
-5. Observar logs, estado final e tempo de recuperação.
+4. Confirmar que, à primeira falha, o sistema assume `offline` sem aguardar por novo ciclo de retry.
+5. Se quiseres testar reação a novo input, fazer um segundo clique 0.5s a 1.5s depois da transição para `offline`.
+6. Observar logs, estado final e tempo de recuperação.
 
 **Observar:**
 
 - O sistema não deve ficar preso sem resposta.
-- O log não deve sugerir fluxos contraditórios ou múltiplas conclusões para o mesmo check.
+- O log deve mostrar uma falha, por exemplo `❌ Home Assistant OFFLINE - Connection error: ...` ou `❌ Resposta HTTP inesperada: ...`.
+- O log deve mostrar `📡 Verificacao concluida - Estado: OFFLINE`.
+- O log deve mostrar `⚙️  Configurando modo OFFLINE (flip - controlo direto)`.
+- O log não deve mostrar `🔄 Tentando novamente em 2s...`.
+- O log não deve sugerir múltiplas conclusões para a mesma falha.
+- A primeira falha deve levar diretamente a `OFFLINE`.
 - O estado final deve corresponder ao último clique relevante.
 - Se não for possível reproduzir de forma controlada a falha temporária, o teste pode ser registado como `SKIP`.
 
-**PASS:** o sistema mantém coerência durante a instabilidade, não perde o controlo e acaba no estado esperado.
+**PASS:** o sistema assume `offline` à primeira falha, mantém coerência e acaba no estado esperado.
 
-**FAIL:** aparecem sinais de corrida, o sistema fica bloqueado, ou o último clique deixa de prevalecer.
+**FAIL:** aparece retry, o sistema fica bloqueado, ou o último clique deixa de prevalecer.
 
 ## Registo sugerido por teste
 
@@ -239,7 +269,6 @@ Importante:
 Para considerar `HWD-005` encerrada neste projeto, a validacao manual deve incluir pelo menos:
 
 - `MAN-02` para confirmar a transicao tecnica para `offline` e registar a UX do clique que a provoca
-- `MAN-04` para garantir que a protecao Zigbee continua coerente
 
 Interpretacao do resultado:
 
