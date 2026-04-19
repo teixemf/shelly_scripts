@@ -6,7 +6,14 @@ const vm = require('node:vm');
 
 function loadHaWatchdog(runtime, config = {}) {
   const scriptPath = path.resolve(__dirname, '../../shelly_scripts/ha_watchdog.js');
-  const source = fs.readFileSync(scriptPath, 'utf8');
+  let source = fs.readFileSync(scriptPath, 'utf8');
+
+  if (typeof config.log_verbosity_override === 'number') {
+    source = source.replace(
+      /const log_verbosity = \d+;/,
+      `const log_verbosity = ${config.log_verbosity_override};`
+    );
+  }
 
   const context = vm.createContext({
     ha_token: config.ha_token ?? 'test-token',

@@ -92,12 +92,50 @@ test('AUTO-02: clique com sistema online mantem relay ligado e modo detached', (
   loadHaWatchdog(runtime);
 
   completeInitialOnlineCheck(runtime);
+  const switchSetCallsBeforeClick = countCalls(runtime, 'Switch.Set');
   completeOnlineCommand(runtime, true);
 
-  const setCalls = getCalls(runtime, 'Switch.Set');
-
-  assert.ok(setCalls.some((call) => call.params.on === true));
+  assert.equal(countCalls(runtime, 'Switch.Set'), switchSetCallsBeforeClick);
   assert.ok(countSetConfigMode(runtime, 'detached') >= 1);
+  assert.equal(runtime.getSwitchOutput(), true);
+});
+
+test('HWD-203A: verbosidade default inclui logs de debug em online estavel', () => {
+  const runtime = createFakeRuntime();
+  loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+  finishCommandWindow(runtime);
+  runtime.emitInputState(false);
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+  finishCommandWindow(runtime);
+
+  assert.equal(countLogs(runtime, 'Modo online estavel - sem reenvio redundante do estado da carga'), 1);
+});
+
+test('HWD-203B: verbosidade debug inclui logs detalhados em online estavel', () => {
+  const runtime = createFakeRuntime();
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
+
+  completeInitialOnlineCheck(runtime);
+  finishCommandWindow(runtime);
+  runtime.emitInputState(false);
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+  finishCommandWindow(runtime);
+
+  assert.equal(countLogs(runtime, 'Modo online estavel - sem reenvio redundante do estado da carga'), 1);
+});
+
+test('HWD-203C: verbosidade desligada suprime logs de erro e de info', () => {
+  const runtime = createFakeRuntime();
+  loadHaWatchdog(runtime, { log_verbosity_override: 0 });
+
+  assert.equal(countLogs(runtime, 'SMART SWITCH FALLBACK - Sistema Inicializado'), 0);
+
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+
+  assert.equal(countLogs(runtime, 'Verificacao falhou'), 0);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 0);
 });
 
 test('AUTO-03: falha HTTP faz retry no mesmo ciclo antes de concluir offline', () => {
@@ -167,7 +205,7 @@ test('AUTO-03C: clique com HA offline entra logo em offline sem retry de 2s', ()
 
 test('AUTO-04: estado duplicado e ignorado sem novo processamento', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   completeInitialOnlineCheck(runtime);
   completeOnlineCommand(runtime, true);
@@ -185,7 +223,7 @@ test('AUTO-04: estado duplicado e ignorado sem novo processamento', () => {
 
 test('AUTO-05: durante is_processing varios cliques guardam apenas o ultimo pending_state', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   completeInitialOnlineCheck(runtime);
   completeOnlineCommand(runtime, true);
@@ -282,7 +320,7 @@ test('AUTO-08: timer, clique e retry nao podem deixar mais de um HTTP.Request pe
 
 test('AUTO-09: dois consumidores do mesmo check recebem resultado sem perder callback', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   completeInitialOnlineCheck(runtime);
   const httpBeforeOverlap = countCalls(runtime, 'HTTP.Request');
@@ -343,6 +381,24 @@ test('AUTO-11: em online estavel cliques repetidos nao regravam detached', () =>
   assert.equal(countSetConfigMode(runtime, 'detached'), detachedCallsBefore);
 });
 
+test('HWD-102: clique em online estavel nao faz Switch.Set redundante', () => {
+  const runtime = createFakeRuntime();
+  loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+  finishCommandWindow(runtime);
+
+  const switchSetCallsBeforeClick = countCalls(runtime, 'Switch.Set');
+
+  runtime.emitInputState(false);
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+  finishCommandWindow(runtime);
+
+  assert.equal(countCalls(runtime, 'Switch.Set'), switchSetCallsBeforeClick);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+  assert.equal(runtime.getSwitchOutput(), true);
+});
+
 test('AUTO-12: em offline estavel cliques repetidos nao regravam flip', () => {
   const runtime = createFakeRuntime();
   loadHaWatchdog(runtime);
@@ -362,7 +418,7 @@ test('AUTO-12: em offline estavel cliques repetidos nao regravam flip', () => {
 
 test('AUTO-13: overlap entre timer recorrente e clique nao deixa checks paralelos nem comando preso', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   completeInitialOnlineCheck(runtime);
   runtime.advanceBy(300000);
@@ -379,7 +435,7 @@ test('AUTO-13: overlap entre timer recorrente e clique nao deixa checks paralelo
 
 test('AUTO-14: clique durante retry pendente cancela a espera e preserva o ultimo estado', () => {
   const runtime = createFakeRuntime();
-  const context = loadHaWatchdog(runtime);
+  const context = loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   completeInitialOnlineCheck(runtime);
   context.do_online_check();
@@ -403,7 +459,7 @@ test('AUTO-14: clique durante retry pendente cancela a espera e preserva o ultim
 
 test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem novo pedido', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   assert.equal(runtime.getPendingHttpCount(), 1);
   assert.equal(countCalls(runtime, 'HTTP.Request'), 1);
@@ -423,7 +479,7 @@ test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem no
 
 test('AUTO-16: clique anexado a check partilhado privilegia fast-fail sem abrir segundo fluxo', () => {
   const runtime = createFakeRuntime();
-  loadHaWatchdog(runtime);
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
 
   completeInitialOnlineCheck(runtime);
   runtime.advanceBy(300000);

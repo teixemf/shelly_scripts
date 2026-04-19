@@ -33,10 +33,21 @@
 // CONFIGURAÇÃO INICIAL
 // ========================================
 
-// const ha_token = <HA_TOKEN>;
-// const ha_port = <HA_PORT>;
-// const ha_domain = <HA_DOMAIN>;
+// Definir no dispositivo antes de arrancar o script:
+// const ha_token = "colocar_token_aqui";
+// const ha_port = 8123;
+// const ha_domain = "homeassistant.local";
+const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
 
+
+
+const LOG_OFF = 0;
+const LOG_ERROR = 1;
+const LOG_INFO = 2;
+const LOG_DEBUG = 3;
+const MODE_UNKNOWN = "unknown";
+const MODE_ONLINE = "online";
+const MODE_OFFLINE = "offline";
 const ha_url = "http://" + ha_domain + ":" + ha_port + "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state";
 let online_status = 0;
 const http_timeout = 1;
@@ -47,7 +58,7 @@ let is_processing = false;
 let pending_state = null;
 let last_processed_state = null;
 let zigbee_initializing = false;
-let current_mode = "unknown";
+let current_mode = MODE_UNKNOWN;
 const command_process_time = 1500;
 const zigbee_init_time = 3000;
 const mode_change_guard_time = 250;
@@ -58,6 +69,14 @@ let current_check_context = null;
 let guarded_input_state = null;
 let guarded_input_until = 0;
 let startup_sync_pending = true;
+
+function logMessage(level, message) {
+   if (level > log_verbosity) {
+      return;
+   }
+
+   print(message);
+}
 
 
 // ========================================
@@ -101,7 +120,7 @@ function processHttpResponse(result, error_code, error) {
    if (error_code !== 0) {
       online_status = 0;
       should_retry = true;
-      print("❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: " + error_code + ")");
+      logMessage(LOG_ERROR, "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: " + error_code + ")");
       
    } else if (result && result.code === 200) {
       try {
@@ -109,25 +128,25 @@ function processHttpResponse(result, error_code, error) {
          
          if (response.state === "on") {
             online_status = 1;
-            print("✅ Conectividade validada: HA e Zigbee2MQTT disponiveis");
+            logMessage(LOG_INFO, "✅ Conectividade validada: HA e Zigbee2MQTT disponiveis");
          } else {
             online_status = 0;
-            print("⚠️  Verificacao concluida: HA disponivel, Zigbee2MQTT indisponivel");
+            logMessage(LOG_INFO, "⚠️  Verificacao concluida: HA disponivel, Zigbee2MQTT indisponivel");
          }
          
       } catch (e) {
          online_status = 0;
-         print("❌ Verificacao falhou: erro ao processar resposta JSON");
+         logMessage(LOG_ERROR, "❌ Verificacao falhou: erro ao processar resposta JSON");
       }
       
    } else if (result && result.code === 401) {
       online_status = 0;
-      print("❌ Verificacao falhou: token de autenticacao invalido");
+      logMessage(LOG_ERROR, "❌ Verificacao falhou: token de autenticacao invalido");
       
    } else {
       online_status = 0;
       should_retry = true;
-      print("❌ Verificacao falhou: resposta HTTP inesperada (codigo: " + (result ? result.code : "null") + ")");
+      logMessage(LOG_ERROR, "❌ Verificacao falhou: resposta HTTP inesperada (codigo: " + (result ? result.code : "null") + ")");
    }
    
    // Retry logic
@@ -137,7 +156,7 @@ function processHttpResponse(result, error_code, error) {
        !check_context.interactive) {
       check_in_flight = false;
       check_context.retry_count = 1;
-      print("🔄 Verificacao inconclusiva, nova tentativa dentro de 2s");
+      logMessage(LOG_INFO, "🔄 Verificacao inconclusiva, nova tentativa dentro de 2s");
       retry_timer = Timer.set(2000, false, function() {
          retry_timer = null;
          startOnlineCheckRequest();
@@ -150,9 +169,9 @@ function processHttpResponse(result, error_code, error) {
    current_check_context = null;
    
    if (old_status !== online_status) {
-      print("🔄 Conectividade alterada: " +
-            describeConnectivityStatus(old_status) + " -> " +
-            describeConnectivityStatus(online_status));
+      logMessage(LOG_INFO, "🔄 Conectividade alterada: " +
+                 describeConnectivityStatus(old_status) + " -> " +
+                 describeConnectivityStatus(online_status));
       updateTimer();
    }
 
@@ -211,9 +230,9 @@ function updateTimer() {
    const interval = (online_status === 1) ? check_interval : offline_check_interval;
    atimer = Timer.set(1000 * interval, true, do_online_check);
    
-   print("⏰ Agendamento ajustado para modo " +
-         describeConnectivityStatus(online_status) +
-         ": nova verificacao em " + interval + "s");
+   logMessage(LOG_INFO, "⏰ Agendamento ajustado para modo " +
+              describeConnectivityStatus(online_status) +
+              ": nova verificacao em " + interval + "s");
 }
 
 function armModeChangeGuard(state) {
@@ -222,21 +241,21 @@ function armModeChangeGuard(state) {
 }
 
 function beginOfflineSafetyWindow() {
-   print("📍 Primeira vez em modo offline - bloqueando " +
-         (zigbee_init_time/1000) + "s por seguranca");
-   print("   (luz pode estar ligada e Zigbee a inicializar)");
+   logMessage(LOG_INFO, "📍 Primeira vez em modo offline - bloqueando " +
+              (zigbee_init_time/1000) + "s por seguranca");
+   logMessage(LOG_INFO, "   (luz pode estar ligada e Zigbee a inicializar)");
    zigbee_initializing = true;
 
    Timer.set(zigbee_init_time, false, function() {
       zigbee_initializing = false;
-      print("✅ Bloqueio de seguranca terminado - pronto para comandos");
+      logMessage(LOG_INFO, "✅ Bloqueio de seguranca terminado - pronto para comandos");
    });
 }
 
 function getSwitchOutput(callback) {
    Shelly.call("Switch.GetStatus", {'id': 0}, function(result, error_code, error) {
       if (error_code !== 0 || !result || typeof result.output === "undefined") {
-         print("⚠️  Nao foi possivel ler o estado atual da carga");
+         logMessage(LOG_INFO, "⚠️  Nao foi possivel ler o estado atual da carga");
          callback(null);
          return;
       }
@@ -246,7 +265,7 @@ function getSwitchOutput(callback) {
 }
 
 function applySwitchOutput(target_output, callback) {
-   print("💡 Aplicando estado local do clique inicial: " + (target_output ? "ON" : "OFF"));
+   logMessage(LOG_INFO, "💡 Aplicando estado local do clique inicial: " + (target_output ? "ON" : "OFF"));
    Shelly.call("Switch.Set", {
       'id': 0,
       'on': target_output
@@ -256,12 +275,12 @@ function applySwitchOutput(target_output, callback) {
 }
 
 function setOfflineModeIfNeeded(callback) {
-   if (current_mode === "offline") {
+   if (current_mode === MODE_OFFLINE) {
       callback(false);
       return;
    }
 
-   print("⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)");
+   logMessage(LOG_INFO, "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)");
 
    Shelly.call("Switch.SetConfig", {
       'id': 0,
@@ -271,18 +290,18 @@ function setOfflineModeIfNeeded(callback) {
       }
    }, function() {
       beginOfflineSafetyWindow();
-      current_mode = "offline";
+      current_mode = MODE_OFFLINE;
       callback(true);
    });
 }
 
 function setOnlineModeIfNeeded(callback) {
-   if (current_mode === "online") {
+   if (current_mode === MODE_ONLINE) {
       callback(false);
       return;
    }
 
-   print("⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)");
+   logMessage(LOG_INFO, "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)");
 
    Shelly.call("Switch.SetConfig", {
       'id': 0,
@@ -291,7 +310,7 @@ function setOnlineModeIfNeeded(callback) {
          "initial_state": "on"
       }
    }, function() {
-      current_mode = "online";
+      current_mode = MODE_ONLINE;
       callback(true);
    });
 }
@@ -303,17 +322,17 @@ function finishCommandCycle(state) {
       is_processing = false;
       
       if (pending_state !== null && pending_state !== last_processed_state) {
-         print("--------------------------------------------------------------");
-         print("🔄 Processando comando pendente");
-         print("--------------------------------------------------------------");
+         logMessage(LOG_DEBUG, "--------------------------------------------------------------");
+         logMessage(LOG_DEBUG, "🔄 Processando comando pendente");
+         logMessage(LOG_DEBUG, "--------------------------------------------------------------");
          const state_to_process = pending_state;
          pending_state = null;
          processCommand(state_to_process);
       } else {
          pending_state = null;
-         print("✅ COMANDO CONCLUIDO - Sistema pronto");
-         print("==============================================================");
-         print("");
+         logMessage(LOG_DEBUG, "✅ COMANDO CONCLUIDO - Sistema pronto");
+         logMessage(LOG_DEBUG, "==============================================================");
+         logMessage(LOG_DEBUG, "");
       }
    });
 }
@@ -326,27 +345,27 @@ function reconcileStartupModeIfNeeded() {
    startup_sync_pending = false;
 
    if (online_status === 1) {
-      if (current_mode === "online") {
+      if (current_mode === MODE_ONLINE) {
          return;
       }
 
-      print("🔧 Arranque: a alinhar modo fisico com estado ONLINE");
+      logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado ONLINE");
       setOnlineModeIfNeeded(function() {
          Shelly.call("Switch.Set", {'id': 0, "on": true});
       });
       return;
    }
 
-   if (current_mode === "offline") {
+   if (current_mode === MODE_OFFLINE) {
       return;
    }
 
-   print("🔧 Arranque: a alinhar modo fisico com estado OFFLINE");
+   logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado OFFLINE");
    setOfflineModeIfNeeded(function() {});
 }
 
 function applyOfflineCommand(state, callback) {
-   if (current_mode === "offline") {
+   if (current_mode === MODE_OFFLINE) {
       callback();
       return;
    }
@@ -361,7 +380,7 @@ function applyOfflineCommand(state, callback) {
          armModeChangeGuard(state);
 
          if (current_output === null) {
-            print("⚠️  Mantendo fallback local sem reaplicar o clique inicial");
+            logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
             callback();
             return;
          }
@@ -372,21 +391,25 @@ function applyOfflineCommand(state, callback) {
 }
 
 function applyOnlineCommand(state, callback) {
-   const coming_from_offline = current_mode === "offline";
+   const coming_from_offline = current_mode === MODE_OFFLINE;
 
    setOnlineModeIfNeeded(function(changed_mode) {
       if (coming_from_offline) {
          if (changed_mode) {
             armModeChangeGuard(state);
          }
-         print("💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
+         logMessage(LOG_INFO, "💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
          callback();
          return;
       }
 
-      Shelly.call("Switch.Set", {'id': 0, "on": true}, function() {
+      if (changed_mode) {
          callback();
-      });
+         return;
+      }
+
+      logMessage(LOG_DEBUG, "💡 Modo online estavel - sem reenvio redundante do estado da carga");
+      callback();
    });
 }
 
@@ -398,11 +421,11 @@ function applyOnlineCommand(state, callback) {
 function processCommand(state) {
    is_processing = true;
    
-   print("▶️  Novo comando do interruptor recebido");
+   logMessage(LOG_DEBUG, "▶️  Novo comando do interruptor recebido");
    
    do_online_check(function() {
       
-      print("📡 Verificacao de conectividade concluida: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
+      logMessage(LOG_INFO, "📡 Verificacao de conectividade concluida: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
       
       if (online_status === 0) {
          applyOfflineCommand(state, function() {
@@ -435,23 +458,23 @@ Shelly.addEventHandler(function(e) {
       if (guarded_input_state !== null &&
           current_state === guarded_input_state &&
           now <= guarded_input_until) {
-         print("🛡️  IGNORADO - edge de transicao ja tratado");
+         logMessage(LOG_DEBUG, "🛡️  IGNORADO - edge de transicao ja tratado");
          return;
       }
       
       if (zigbee_initializing) {
-         print("⏳ IGNORADO - Luz Zigbee a inicializar (aguarde)");
+         logMessage(LOG_INFO, "⏳ IGNORADO - Luz Zigbee a inicializar (aguarde)");
          return;
       }
       
       if (is_processing) {
          pending_state = current_state;
-         print("📝 Comando em espera: " + (current_state ? "ON" : "OFF"));
+         logMessage(LOG_DEBUG, "📝 Comando em espera: " + (current_state ? "ON" : "OFF"));
          return;
       }
       
       if (current_state === last_processed_state) {
-         print("🔁 IGNORADO - Estado duplicado");
+         logMessage(LOG_DEBUG, "🔁 IGNORADO - Estado duplicado");
          return;
       }
       
@@ -464,8 +487,8 @@ Shelly.addEventHandler(function(e) {
 // INICIALIZAÇÃO
 // ========================================
 
-print("🚀 SMART SWITCH FALLBACK - Sistema Inicializado");
-print("==============================================================");
+logMessage(LOG_INFO, "🚀 SMART SWITCH FALLBACK - Sistema Inicializado");
+logMessage(LOG_INFO, "==============================================================");
 
 do_online_check();
 updateTimer();
