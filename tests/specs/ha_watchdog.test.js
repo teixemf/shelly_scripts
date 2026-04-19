@@ -138,6 +138,22 @@ test('HWD-203C: verbosidade desligada suprime logs de erro e de info', () => {
   assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 0);
 });
 
+test('HWD-203D: quando print nao existe, logs usam console.log', () => {
+  const runtime = createFakeRuntime();
+  const logs = [];
+
+  delete runtime.contextGlobals.print;
+  runtime.contextGlobals.console = {
+    log(message) {
+      logs.push(String(message));
+    },
+  };
+
+  loadHaWatchdog(runtime);
+
+  assert.ok(logs.some((line) => line.includes('SMART SWITCH FALLBACK - Sistema Inicializado')));
+});
+
 test('AUTO-03: falha HTTP faz retry no mesmo ciclo antes de concluir offline', () => {
   const runtime = createFakeRuntime();
   const context = loadHaWatchdog(runtime);

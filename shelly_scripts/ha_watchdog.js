@@ -75,7 +75,14 @@ function logMessage(level, message) {
       return;
    }
 
-   print(message);
+   if (typeof print === "function") {
+      print(message);
+      return;
+   }
+
+   if (typeof console !== "undefined" && typeof console.log === "function") {
+      console.log(message);
+   }
 }
 
 
