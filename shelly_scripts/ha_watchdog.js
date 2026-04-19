@@ -482,7 +482,7 @@ function applyOnlineCommand(state, callback) {
          return;
       }
 
-      logMessage(LOG_DEBUG, "💡 Modo online estavel - sem reenvio redundante do estado da carga");
+      logMessage(LOG_DEBUG, "💡 Modo online: controlo via Home Assistant. Estado do relé não alterado.");
       callback(true);
    });
 }

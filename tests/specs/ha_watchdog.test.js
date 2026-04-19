@@ -110,7 +110,7 @@ test('HWD-203A: verbosidade default inclui logs de debug em online estavel', () 
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
   finishCommandWindow(runtime);
 
-  assert.equal(countLogs(runtime, 'Modo online estavel - sem reenvio redundante do estado da carga'), 1);
+  assert.equal(countLogs(runtime, 'Modo online: controlo via Home Assistant. Estado do relé não alterado.'), 1);
 });
 
 test('HWD-203B: verbosidade debug inclui logs detalhados em online estavel', () => {
@@ -123,7 +123,7 @@ test('HWD-203B: verbosidade debug inclui logs detalhados em online estavel', () 
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
   finishCommandWindow(runtime);
 
-  assert.equal(countLogs(runtime, 'Modo online estavel - sem reenvio redundante do estado da carga'), 1);
+  assert.equal(countLogs(runtime, 'Modo online: controlo via Home Assistant. Estado do relé não alterado.'), 1);
 });
 
 test('HWD-203C: verbosidade desligada suprime logs de erro e de info', () => {
