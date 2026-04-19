@@ -56,6 +56,7 @@ let retry_timer = null;
 let current_check_context = null;
 let guarded_input_state = null;
 let guarded_input_until = 0;
+let startup_sync_pending = true;
 
 
 // ========================================
@@ -153,6 +154,8 @@ function processHttpResponse(result, error_code, error) {
             describeConnectivityStatus(online_status));
       updateTimer();
    }
+
+   reconcileStartupModeIfNeeded();
 
    if (online_check_waiters.length > 0) {
       const waiters = online_check_waiters;
@@ -310,6 +313,33 @@ function finishCommandCycle(state) {
          print("");
       }
    });
+}
+
+function reconcileStartupModeIfNeeded() {
+   if (!startup_sync_pending) {
+      return;
+   }
+
+   startup_sync_pending = false;
+
+   if (online_status === 1) {
+      if (current_mode === "online") {
+         return;
+      }
+
+      print("🔧 Arranque: reconciliando modo fisico para ONLINE");
+      setOnlineModeIfNeeded(function() {
+         Shelly.call("Switch.Set", {'id': 0, "on": true});
+      });
+      return;
+   }
+
+   if (current_mode === "offline") {
+      return;
+   }
+
+   print("🔧 Arranque: reconciliando modo fisico para OFFLINE");
+   setOfflineModeIfNeeded(function() {});
 }
 
 function applyOfflineCommand(state, callback) {

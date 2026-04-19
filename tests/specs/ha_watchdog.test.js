@@ -61,6 +61,32 @@ test('AUTO-01: arranque faz check HTTP inicial e agenda timer recorrente base', 
   ]);
 });
 
+test('AUTO-01B: arranque em flip com HA online reconcilia detached antes do primeiro clique', () => {
+  const runtime = createFakeRuntime({
+    inMode: 'flip',
+    switchOutput: true,
+    inputState: false,
+  });
+  loadHaWatchdog(runtime);
+
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+  assert.equal(runtime.getSwitchOutput(), true);
+  assert.equal(countSetConfigMode(runtime, 'detached'), 1);
+  assert.ok(countSwitchSetOutput(runtime, true) >= 1);
+
+  runtime.emitInputState(true);
+
+  assert.equal(runtime.getSwitchOutput(), true);
+  assert.equal(runtime.getPendingHttpCount(), 1);
+
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+
+  assert.equal(runtime.getSwitchOutput(), true);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+});
+
 test('AUTO-02: clique com sistema online mantem relay ligado e modo detached', () => {
   const runtime = createFakeRuntime();
   loadHaWatchdog(runtime);
@@ -282,6 +308,8 @@ test('AUTO-10: retry de check nao interativo pertence ao mesmo ciclo logico e en
   let callbackCount = 0;
 
   completeInitialOnlineCheck(runtime);
+  const detachedCallsBeforeRetryCycle = countSetConfigMode(runtime, 'detached');
+  const flipCallsBeforeRetryCycle = countSetConfigMode(runtime, 'flip');
   context.do_online_check(() => {
     callbackCount += 1;
   });
@@ -295,8 +323,8 @@ test('AUTO-10: retry de check nao interativo pertence ao mesmo ciclo logico e en
 
   assert.equal(callbackCount, 1);
   assert.ok(runtime.logs.some((line) => line.includes('ONLINE - HA e Zigbee2MQTT conectados')));
-  assert.equal(countSetConfigMode(runtime, 'detached'), 0);
-  assert.equal(countSetConfigMode(runtime, 'flip'), 0);
+  assert.equal(countSetConfigMode(runtime, 'detached'), detachedCallsBeforeRetryCycle);
+  assert.equal(countSetConfigMode(runtime, 'flip'), flipCallsBeforeRetryCycle);
 });
 
 test('AUTO-11: em online estavel cliques repetidos nao regravam detached', () => {
