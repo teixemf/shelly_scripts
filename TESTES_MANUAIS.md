@@ -158,25 +158,28 @@ Importante:
 
 ### MAN-06 — Recuperação para online após fallback
 
-**Risco coberto:** validacao base do regresso a `online`.
+**Risco coberto:** validacao base do regresso a `online`, incluindo ausencia de rebound da carga no clique que recupera conectividade.
 
 **Passos:**
 
 1. Colocar sistema em `offline` com fallback ativo.
-2. Restabelecer HA/Z2M.
-3. Aguardar o próximo ciclo de verificação ou clicar no interruptor.
+2. Confirmar visualmente que a luz começa ligada nesse estado.
+3. Restabelecer HA/Z2M.
+4. Fazer um clique que desligue a luz, ou aguardar o próximo ciclo e usar esse clique para desencadear o regresso a `online`.
+5. Confirmar que a carga não volta a ligar sozinha durante a mudança para `detached`.
 
 **Observar:**
 
 - Em `offline`, o Shelly deve estar em `flip` e o controlo local deve funcionar.
 - Depois de HA/Z2M voltarem, a mudança para `online` pode só acontecer no próximo ciclo de verificação ou no próximo clique.
+- Se o clique de recuperação desligar a luz, esse estado físico deve ser preservado durante a mudança para `detached`.
 - O log deve mostrar `✅ ONLINE - HA e Zigbee2MQTT conectados`.
 - O log deve mostrar `📡 Verificacao concluida - Estado: ONLINE`.
-- Se houver mudança de modo, o log deve mostrar `🔄 Estado mudou: 0 -> 1` e `⚙️  Configurando modo ONLINE (detached - HA controla)`.
+- Se houver mudança de modo, o log deve mostrar `🔄 Estado de conectividade mudou: OFFLINE -> ONLINE` e `⚙️  Configurando modo ONLINE (detached - HA controla)`.
 
-**PASS:** o sistema regressa a `detached` e retoma o comportamento “smart”.
+**PASS:** o sistema regressa a `detached`, retoma o comportamento “smart” e não religa a carga sozinho.
 
-**FAIL:** a infraestrutura volta, mas o Shelly permanece preso em `flip` sem motivo válido.
+**FAIL:** a infraestrutura volta, mas o Shelly permanece preso em `flip`, ou o clique que desencadeia a recuperação desliga e volta a ligar a carga no mesmo ciclo.
 
 ---
 
@@ -247,6 +250,7 @@ Importante:
 - O log deve mostrar `📡 Verificacao concluida - Estado: OFFLINE`.
 - O log deve mostrar `⚙️  Configurando modo OFFLINE (flip - controlo direto)`.
 - O log não deve mostrar `🔄 Tentando novamente em 2s...`.
+- Se o clique chegar enquanto já existe retry pendente de um check de fundo, esse retry deve ser promovido a fast-fail e resolvido sem nova espera.
 - O log não deve sugerir múltiplas conclusões para a mesma falha.
 - A primeira falha deve levar diretamente a `OFFLINE`.
 - O estado final deve corresponder ao último clique relevante.

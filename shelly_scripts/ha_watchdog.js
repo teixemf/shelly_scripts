@@ -42,7 +42,6 @@ const http_timeout = 1;
 const check_interval = 5 * 60;
 const offline_check_interval = 30;
 let atimer = null;
-let retry_count = 0;
 let is_processing = false;
 let pending_state = null;
 let last_processed_state = null;
@@ -50,20 +49,37 @@ let zigbee_initializing = false;
 let current_mode = "unknown";
 const command_process_time = 1500;
 const zigbee_init_time = 3000;
+const mode_change_guard_time = 250;
 let check_in_flight = false;
 let online_check_waiters = [];
 let retry_timer = null;
-let offline_mode_since = 0;
-let current_check_is_interactive = false;
+let current_check_context = null;
+let guarded_input_state = null;
+let guarded_input_until = 0;
 
 
 // ========================================
 // FUNÇÃO QUE PROCESSA A RESPOSTA HTTP
 // ========================================
 
-function startOnlineCheckRequest(interactive) {
+function ensureCheckContext() {
+   if (!current_check_context) {
+      current_check_context = {
+         interactive: false,
+         retry_count: 0
+      };
+   }
+
+   return current_check_context;
+}
+
+function describeConnectivityStatus(status) {
+   return status === 1 ? "ONLINE" : "OFFLINE";
+}
+
+function startOnlineCheckRequest() {
    check_in_flight = true;
-   current_check_is_interactive = !!interactive;
+   ensureCheckContext();
 
    Shelly.call("HTTP.Request", {
       method: "GET",
@@ -77,6 +93,7 @@ function startOnlineCheckRequest(interactive) {
 
 function processHttpResponse(result, error_code, error) {
    const old_status = online_status;
+   const check_context = ensureCheckContext();
    let should_retry = false;
    
    if (error_code !== 0) {
@@ -114,25 +131,26 @@ function processHttpResponse(result, error_code, error) {
    // Retry logic
    if (online_status === 0 &&
        should_retry &&
-       retry_count === 0 &&
-       !current_check_is_interactive) {
+       check_context.retry_count === 0 &&
+       !check_context.interactive) {
       check_in_flight = false;
-      retry_count = 1;
+      check_context.retry_count = 1;
       print("🔄 Tentando novamente em 2s...");
       retry_timer = Timer.set(2000, false, function() {
          retry_timer = null;
-         startOnlineCheckRequest(false);
+         startOnlineCheckRequest();
       });
       return;
    }
    
    check_in_flight = false;
    retry_timer = null;
-   retry_count = 0;
-   current_check_is_interactive = false;
+   current_check_context = null;
    
    if (old_status !== online_status) {
-      print("🔄 Estado mudou: " + old_status + " -> " + online_status);
+      print("🔄 Estado de conectividade mudou: " +
+            describeConnectivityStatus(old_status) + " -> " +
+            describeConnectivityStatus(online_status));
       updateTimer();
    }
 
@@ -156,23 +174,24 @@ function do_online_check(callback, interactive){
       online_check_waiters.push(callback);
    }
 
+   if (interactive) {
+      ensureCheckContext().interactive = true;
+   }
+
    if (check_in_flight) {
-      if (interactive) {
-         current_check_is_interactive = true;
-      }
       return;
    }
 
    if (retry_timer !== null) {
-      if (interactive) {
+      if (current_check_context && current_check_context.interactive) {
          Timer.clear(retry_timer);
          retry_timer = null;
-         startOnlineCheckRequest(true);
+         startOnlineCheckRequest();
       }
       return;
    }
 
-   startOnlineCheckRequest(interactive);
+   startOnlineCheckRequest();
 }
 
 
@@ -191,9 +210,49 @@ function updateTimer() {
    print("⏰ Timer atualizado: verificar a cada " + interval + "s");
 }
 
-function setOfflineModeIfNeeded() {
+function armModeChangeGuard(state) {
+   guarded_input_state = state;
+   guarded_input_until = Date.now() + mode_change_guard_time;
+}
+
+function beginOfflineSafetyWindow() {
+   print("📍 Primeira vez em modo offline - bloqueando " +
+         (zigbee_init_time/1000) + "s por seguranca");
+   print("   (luz pode estar ligada e Zigbee a inicializar)");
+   zigbee_initializing = true;
+
+   Timer.set(zigbee_init_time, false, function() {
+      zigbee_initializing = false;
+      print("✅ Bloqueio de seguranca terminado - pronto para comandos");
+   });
+}
+
+function getSwitchOutput(callback) {
+   Shelly.call("Switch.GetStatus", {'id': 0}, function(result, error_code, error) {
+      if (error_code !== 0 || !result || typeof result.output === "undefined") {
+         print("⚠️  Nao foi possivel ler o estado atual da carga");
+         callback(null);
+         return;
+      }
+
+      callback(!!result.output);
+   });
+}
+
+function applySwitchOutput(target_output, callback) {
+   print("💡 Aplicando estado local do clique inicial: " + (target_output ? "ON" : "OFF"));
+   Shelly.call("Switch.Set", {
+      'id': 0,
+      'on': target_output
+   }, function() {
+      callback();
+   });
+}
+
+function setOfflineModeIfNeeded(callback) {
    if (current_mode === "offline") {
-      return false;
+      callback(false);
+      return;
    }
 
    print("⚙️  Configurando modo OFFLINE (flip - controlo direto)");
@@ -204,26 +263,17 @@ function setOfflineModeIfNeeded() {
          "in_mode": "flip",
          "initial_state": "off"
       }
+   }, function() {
+      beginOfflineSafetyWindow();
+      current_mode = "offline";
+      callback(true);
    });
-
-   print("📍 Primeira vez em modo offline - bloqueando " +
-         (zigbee_init_time/1000) + "s por seguranca");
-   print("   (luz pode estar ligada e Zigbee a inicializar)");
-   zigbee_initializing = true;
-   offline_mode_since = Date.now();
-
-   Timer.set(zigbee_init_time, false, function() {
-      zigbee_initializing = false;
-      print("✅ Bloqueio de seguranca terminado - pronto para comandos");
-   });
-
-   current_mode = "offline";
-   return true;
 }
 
-function setOnlineModeIfNeeded() {
+function setOnlineModeIfNeeded(callback) {
    if (current_mode === "online") {
-      return false;
+      callback(false);
+      return;
    }
 
    print("⚙️  Configurando modo ONLINE (detached - HA controla)");
@@ -234,11 +284,77 @@ function setOnlineModeIfNeeded() {
          "in_mode": "detached",
          "initial_state": "on"
       }
+   }, function() {
+      current_mode = "online";
+      callback(true);
    });
+}
 
-   current_mode = "online";
-   offline_mode_since = 0;
-   return true;
+function finishCommandCycle(state) {
+   last_processed_state = state;
+   
+   Timer.set(command_process_time, false, function() {
+      is_processing = false;
+      
+      if (pending_state !== null && pending_state !== last_processed_state) {
+         print("--------------------------------------------------------------");
+         print("🔄 Processando comando pendente");
+         print("--------------------------------------------------------------");
+         const state_to_process = pending_state;
+         pending_state = null;
+         processCommand(state_to_process);
+      } else {
+         pending_state = null;
+         print("✅ COMANDO CONCLUIDO - Sistema pronto");
+         print("==============================================================");
+         print("");
+      }
+   });
+}
+
+function applyOfflineCommand(state, callback) {
+   if (current_mode === "offline") {
+      callback();
+      return;
+   }
+
+   getSwitchOutput(function(current_output) {
+      setOfflineModeIfNeeded(function(changed_mode) {
+         if (!changed_mode) {
+            callback();
+            return;
+         }
+
+         armModeChangeGuard(state);
+
+         if (current_output === null) {
+            print("⚠️  Mantendo fallback local sem reaplicar o clique inicial");
+            callback();
+            return;
+         }
+
+         applySwitchOutput(!current_output, callback);
+      });
+   });
+}
+
+function applyOnlineCommand(state, callback) {
+   const coming_from_offline = current_mode === "offline";
+
+   setOnlineModeIfNeeded(function(changed_mode) {
+      if (coming_from_offline) {
+         if (changed_mode) {
+            armModeChangeGuard(state);
+         }
+         print("💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
+         callback();
+         return;
+      }
+
+      Shelly.call("Switch.Set", {'id': 0, "on": true}, function() {
+         callback();
+      });
+   });
 }
 
 
@@ -256,43 +372,14 @@ function processCommand(state) {
       print("📡 Verificacao concluida - Estado: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
       
       if (online_status === 0) {
-         // MODO OFFLINE
-         if (setOfflineModeIfNeeded()) {
-            print("💡 Reaplicando o toggle local do clique inicial");
-            Shelly.call("Switch.Toggle", {'id': 0});
-         }
-         
+         applyOfflineCommand(state, function() {
+            finishCommandCycle(state);
+         });
       } else {
-         // MODO ONLINE
-         const coming_from_offline = current_mode === "offline";
-         setOnlineModeIfNeeded();
-
-         if (!coming_from_offline) {
-            Shelly.call("Switch.Set", {'id': 0, "on": true});
-         } else {
-            print("💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
-         }
+         applyOnlineCommand(state, function() {
+            finishCommandCycle(state);
+         });
       }
-      
-      last_processed_state = state;
-      
-      Timer.set(command_process_time, false, function() {
-         is_processing = false;
-         
-         if (pending_state !== null && pending_state !== last_processed_state) {
-            print("--------------------------------------------------------------");
-            print("🔄 Processando comando pendente");
-            print("--------------------------------------------------------------");
-            const state_to_process = pending_state;
-            pending_state = null;
-            processCommand(state_to_process);
-         } else {
-            pending_state = null;
-            print("✅ COMANDO CONCLUIDO - Sistema pronto");
-            print("==============================================================");
-            print("");
-         }
-      });
    }, true);
 }
 
@@ -305,6 +392,19 @@ Shelly.addEventHandler(function(e) {
    if (e.component === "input:0") {
       
       const current_state = e.info.state;
+      const now = Date.now();
+
+      if (guarded_input_until !== 0 && now > guarded_input_until) {
+         guarded_input_state = null;
+         guarded_input_until = 0;
+      }
+      
+      if (guarded_input_state !== null &&
+          current_state === guarded_input_state &&
+          now <= guarded_input_until) {
+         print("🛡️  IGNORADO - edge de transicao ja tratado");
+         return;
+      }
       
       if (zigbee_initializing) {
          print("⏳ IGNORADO - Luz Zigbee a inicializar (aguarde)");

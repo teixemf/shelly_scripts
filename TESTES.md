@@ -48,7 +48,7 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-04 | Regressao base | - | Evento duplicado | Ultimo estado ja processado igual ao novo | Novo evento com o mesmo estado | Ignora o evento e nao faz novo `HTTP.Request` |
 | AUTO-05 | Regressao base | - | Varios cliques durante `is_processing` | Primeiro comando ainda em curso | Emitir pelo menos tres estados seguidos | Guarda apenas o ultimo `pending_state` e processa-o no fim |
 | AUTO-06 | Alvo P0 | HWD-005 | Primeira transicao para offline | Estado inicial online | Clique seguido de falha | Configura `flip`, ativa `zigbee_initializing` e liberta depois do timeout |
-| AUTO-06B | Alvo P0 | HWD-005 | Primeiro clique util na entrada em offline | Estado inicial online com relay ligado | Clique seguido de falha | A transicao para `flip` reaplica logo o toggle local do clique na carga |
+| AUTO-06B | Alvo P0 | HWD-005 | Primeiro clique util na entrada em offline | Estado inicial online com relay ligado | Clique seguido de falha | A transicao para `flip` aplica logo o estado fisico final esperado da carga |
 | AUTO-07 | Alvo P0 | HWD-004 | Offline estavel sem reconfiguracao repetida | Ja esta em modo offline | Novo clique com HA ainda offline | Nao volta a chamar `Switch.SetConfig(flip)` |
 | AUTO-08 | Alvo P0 | HWD-001 | Serializacao de checks HTTP | Timer, clique e retry disputam o fluxo | Provocar sobreposicao de pedidos | Nunca existe mais de um `HTTP.Request` pendente |
 | AUTO-09 | Alvo P0 | HWD-002 | Multiplos consumidores do mesmo check | Timer e comando pedem verificacao sobreposta | Responder a um unico check | Todos recebem o mesmo resultado sem perda de callback |
@@ -63,6 +63,7 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-17B | Alvo P0 | - | Recuperacao para online sem religar um clique `OFF` | Sistema em `flip` com relay ligado e HA recuperado | Clique `OFF` que desencadeia o regresso a `online` | Volta a `detached` sem religar automaticamente a carga |
 | AUTO-18 | Alvo P0 | HWD-002 | Varios waiters no mesmo check | Dois callbacks registam-se no mesmo ciclo | Responder a um unico check manual | Todos os waiters recebem o mesmo resultado uma unica vez |
 | AUTO-19 | Alvo P0 | HWD-003 | Novo waiter durante retry pendente | Um check falha, agenda retry e recebe mais um waiter | Responder apenas no retry do mesmo ciclo | O waiter tardio espera pelo retry sem abrir um fluxo novo |
+| AUTO-20 | Alvo P0 | HWD-003 | Retry pendente promovido para interativo | Um check de fundo falha e agenda retry | Fazer clique antes do retry disparar e falhar de novo | O ciclo passa a fast-fail e fecha `offline` sem nova espera de 2s |
 
 Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das HWD P0, porque definem o comportamento de destino e nao apenas o comportamento atual.
 

@@ -20,6 +20,10 @@ function countSetConfigMode(runtime, mode) {
   ).length;
 }
 
+function countSwitchSetOutput(runtime, output) {
+  return getCalls(runtime, 'Switch.Set').filter((call) => call.params.on === output).length;
+}
+
 function countLogs(runtime, fragment) {
   return runtime.logs.filter((line) => line.includes(fragment)).length;
 }
@@ -113,7 +117,8 @@ test('AUTO-03B: resposta explicita de Zigbee2MQTT desconectado entra logo em off
   assert.equal(runtime.getPendingHttpCount(), 0);
   assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
-  assert.equal(countCalls(runtime, 'Switch.Toggle'), 1);
+  assert.equal(countSwitchSetOutput(runtime, false), 1);
+  assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
   assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
 });
 
@@ -129,7 +134,8 @@ test('AUTO-03C: clique com HA offline entra logo em offline sem retry de 2s', ()
   assert.equal(runtime.getPendingHttpCount(), 0);
   assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
-  assert.equal(countCalls(runtime, 'Switch.Toggle'), 1);
+  assert.equal(countSwitchSetOutput(runtime, false), 1);
+  assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
   assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
 });
 
@@ -207,7 +213,8 @@ test('AUTO-06B: clique que provoca a entrada em offline aplica logo o estado loc
 
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.equal(runtime.getSwitchOutput(), false);
-  assert.equal(countCalls(runtime, 'Switch.Toggle'), 1);
+  assert.equal(countSwitchSetOutput(runtime, false), 1);
+  assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
 });
 
 test('AUTO-07: novo clique em offline estavel nao reconfigura flip outra vez', () => {
@@ -526,5 +533,30 @@ test('AUTO-19: callback registado durante retry pendente espera pelo mesmo ciclo
   assert.equal(callbackA, 1);
   assert.equal(callbackB, 1);
   assert.equal(callbackC, 1);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+});
+
+test('AUTO-20: clique que chega com retry pendente promove o ciclo para fast-fail sem nova espera', () => {
+  const runtime = createFakeRuntime({ inputState: false });
+  const context = loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+  context.do_online_check();
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+
+  runtime.emitInputState(true);
+
+  assert.equal(runtime.getPendingHttpCount(), 1);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), 3);
+
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+
+  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: OFFLINE'), 1);
+  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
+  assert.equal(countSwitchSetOutput(runtime, false), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
 });

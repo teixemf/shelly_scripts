@@ -771,10 +771,10 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             1. Coloca o sistema em offline com fallback ativo.
             2. Confirma visualmente que a luz comeca ligada nesse estado.
             3. Restabelece HA/Z2M.
-            4. Aguarda o proximo ciclo ou clica no interruptor.
-            5. Confirma regresso a detached.
+            4. Faz um clique que desligue a luz, ou aguarda o proximo ciclo e usa esse clique para desencadear o regresso a online.
+            5. Confirma regresso a detached sem a carga voltar a ligar sozinha.
             No log, espera ver: "✅ ONLINE - HA e Zigbee2MQTT conectados" e "📡 Verificacao concluida - Estado: ONLINE".
-            Se houver mudanca de modo, espera ver tambem: "🔄 Estado mudou: 0 -> 1" e "⚙️  Configurando modo ONLINE (detached - HA controla)".
+            Se houver mudanca de modo, espera ver tambem: "🔄 Estado de conectividade mudou: OFFLINE -> ONLINE" e "⚙️  Configurando modo ONLINE (detached - HA controla)".
             """,
         ),
         (
@@ -814,6 +814,7 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             6. Aguarda o fecho do ciclo e observa logs, estado final da carga e tempo de recuperacao.
             No log, espera ver uma falha como "❌ Home Assistant OFFLINE - Connection error: ..." ou "❌ Resposta HTTP inesperada: ...".
             Espera ver tambem: "📡 Verificacao concluida - Estado: OFFLINE" e "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
+            Se o clique chegar enquanto existe retry pendente de um check de fundo, esse retry deve ser promovido a fast-fail e fechar sem nova espera.
             Nao deve aparecer: "🔄 Tentando novamente em 2s...".
             PASS se o sistema assumir offline a primeira falha, sem ficar preso, sem logs contraditorios e com um estado final coerente com o ultimo clique relevante.
             FAIL se aparecer retry, se o sistema bloquear, entrar em estados contraditorios ou acabar num estado final incoerente.
