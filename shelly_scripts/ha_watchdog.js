@@ -100,7 +100,7 @@ function processHttpResponse(result, error_code, error) {
    if (error_code !== 0) {
       online_status = 0;
       should_retry = true;
-      print("❌ Home Assistant OFFLINE - Connection error: " + error_code);
+      print("❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: " + error_code + ")");
       
    } else if (result && result.code === 200) {
       try {
@@ -108,25 +108,25 @@ function processHttpResponse(result, error_code, error) {
          
          if (response.state === "on") {
             online_status = 1;
-            print("✅ ONLINE - HA e Zigbee2MQTT conectados");
+            print("✅ Conectividade validada: HA e Zigbee2MQTT disponiveis");
          } else {
             online_status = 0;
-            print("⚠️  HA online mas Zigbee2MQTT desconectado");
+            print("⚠️  Verificacao concluida: HA disponivel, Zigbee2MQTT indisponivel");
          }
          
       } catch (e) {
          online_status = 0;
-         print("❌ Erro ao processar resposta JSON");
+         print("❌ Verificacao falhou: erro ao processar resposta JSON");
       }
       
    } else if (result && result.code === 401) {
       online_status = 0;
-      print("❌ Token de autenticacao invalido");
+      print("❌ Verificacao falhou: token de autenticacao invalido");
       
    } else {
       online_status = 0;
       should_retry = true;
-      print("❌ Resposta HTTP inesperada: " + (result ? result.code : "null"));
+      print("❌ Verificacao falhou: resposta HTTP inesperada (codigo: " + (result ? result.code : "null") + ")");
    }
    
    // Retry logic
@@ -136,7 +136,7 @@ function processHttpResponse(result, error_code, error) {
        !check_context.interactive) {
       check_in_flight = false;
       check_context.retry_count = 1;
-      print("🔄 Tentando novamente em 2s...");
+      print("🔄 Verificacao inconclusiva, nova tentativa dentro de 2s");
       retry_timer = Timer.set(2000, false, function() {
          retry_timer = null;
          startOnlineCheckRequest();
@@ -149,7 +149,7 @@ function processHttpResponse(result, error_code, error) {
    current_check_context = null;
    
    if (old_status !== online_status) {
-      print("🔄 Estado de conectividade mudou: " +
+      print("🔄 Conectividade alterada: " +
             describeConnectivityStatus(old_status) + " -> " +
             describeConnectivityStatus(online_status));
       updateTimer();
@@ -210,7 +210,9 @@ function updateTimer() {
    const interval = (online_status === 1) ? check_interval : offline_check_interval;
    atimer = Timer.set(1000 * interval, true, do_online_check);
    
-   print("⏰ Timer atualizado: verificar a cada " + interval + "s");
+   print("⏰ Agendamento ajustado para modo " +
+         describeConnectivityStatus(online_status) +
+         ": nova verificacao em " + interval + "s");
 }
 
 function armModeChangeGuard(state) {
@@ -258,7 +260,7 @@ function setOfflineModeIfNeeded(callback) {
       return;
    }
 
-   print("⚙️  Configurando modo OFFLINE (flip - controlo direto)");
+   print("⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)");
 
    Shelly.call("Switch.SetConfig", {
       'id': 0,
@@ -279,7 +281,7 @@ function setOnlineModeIfNeeded(callback) {
       return;
    }
 
-   print("⚙️  Configurando modo ONLINE (detached - HA controla)");
+   print("⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)");
 
    Shelly.call("Switch.SetConfig", {
       'id': 0,
@@ -327,7 +329,7 @@ function reconcileStartupModeIfNeeded() {
          return;
       }
 
-      print("🔧 Arranque: reconciliando modo fisico para ONLINE");
+      print("🔧 Arranque: a alinhar modo fisico com estado ONLINE");
       setOnlineModeIfNeeded(function() {
          Shelly.call("Switch.Set", {'id': 0, "on": true});
       });
@@ -338,7 +340,7 @@ function reconcileStartupModeIfNeeded() {
       return;
    }
 
-   print("🔧 Arranque: reconciliando modo fisico para OFFLINE");
+   print("🔧 Arranque: a alinhar modo fisico com estado OFFLINE");
    setOfflineModeIfNeeded(function() {});
 }
 
@@ -395,11 +397,11 @@ function applyOnlineCommand(state, callback) {
 function processCommand(state) {
    is_processing = true;
    
-   print("▶️  NOVO COMANDO DO INTERRUPTOR");
+   print("▶️  Novo comando do interruptor recebido");
    
    do_online_check(function() {
       
-      print("📡 Verificacao concluida - Estado: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
+      print("📡 Verificacao de conectividade concluida: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
       
       if (online_status === 0) {
          applyOfflineCommand(state, function() {

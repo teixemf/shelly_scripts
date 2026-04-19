@@ -712,8 +712,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             3. Clica uma vez no interruptor fisico.
             4. Confirma que a lampada nao perde alimentacao fisica.
             5. Observa no log do Shelly se o sistema ficou em online/detached.
-            No log, espera ver: "📡 Verificacao concluida - Estado: ONLINE".
-            Se houver transicao real para online, espera ver tambem: "⚙️  Configurando modo ONLINE (detached - HA controla)".
+            No log, espera ver: "📡 Verificacao de conectividade concluida: ONLINE".
+            Se houver transicao real para online, espera ver tambem: "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
             Em online ja estavel, nao precisas de voltar a ver reconfiguracao em todos os cliques.
             """,
         ),
@@ -728,8 +728,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             4. Confirma de imediato que esse primeiro clique desliga a luz.
             5. Observa a transicao para offline e a configuracao para flip.
             6. Faz um clique seguinte para confirmar que o controlo local continua funcional.
-            No log, espera ver uma falha como "❌ Home Assistant OFFLINE - Connection error: ..." ou "❌ Resposta HTTP inesperada: ...".
-            Espera ver tambem: "📡 Verificacao concluida - Estado: OFFLINE" e "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
+            No log, espera ver uma falha como "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: ...)" ou "❌ Verificacao falhou: resposta HTTP inesperada (codigo: ...)".
+            Espera ver tambem: "📡 Verificacao de conectividade concluida: OFFLINE" e "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)".
             Se for a primeira entrada em offline, podem surgir: "📍 Primeira vez em modo offline - bloqueando 3s por seguranca" e "✅ Bloqueio de seguranca terminado - pronto para comandos".
             """,
         ),
@@ -742,8 +742,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             2. Faz um primeiro clique para desencadear a verificacao.
             3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
             4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
-            No log, espera ver: "▶️  NOVO COMANDO DO INTERRUPTOR", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
-            O ciclo deve acabar com "📡 Verificacao concluida - Estado: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            No log, espera ver: "▶️  Novo comando do interruptor recebido", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
+            O ciclo deve acabar com "📡 Verificacao de conectividade concluida: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
             PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique durante a ida para offline.
             FAIL se o Shelly ficar bloqueado, ignorar ambos os cliques ou acabar num estado final incoerente com a sequencia.
             """,
@@ -757,8 +757,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             2. Faz um primeiro clique para desencadear a verificacao.
             3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
             4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
-            No log, espera ver: "▶️  NOVO COMANDO DO INTERRUPTOR", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
-            O ciclo deve acabar com "📡 Verificacao concluida - Estado: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            No log, espera ver: "▶️  Novo comando do interruptor recebido", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
+            O ciclo deve acabar com "📡 Verificacao de conectividade concluida: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
             PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique durante o regresso a online.
             FAIL se o Shelly ficar bloqueado, ignorar ambos os cliques ou acabar num estado final incoerente com a sequencia.
             """,
@@ -773,8 +773,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             3. Restabelece HA/Z2M.
             4. Faz um clique que desligue a luz, ou aguarda o proximo ciclo e usa esse clique para desencadear o regresso a online.
             5. Confirma regresso a detached sem a carga voltar a ligar sozinha.
-            No log, espera ver: "✅ ONLINE - HA e Zigbee2MQTT conectados" e "📡 Verificacao concluida - Estado: ONLINE".
-            Se houver mudanca de modo, espera ver tambem: "🔄 Estado de conectividade mudou: OFFLINE -> ONLINE" e "⚙️  Configurando modo ONLINE (detached - HA controla)".
+            No log, espera ver: "✅ Conectividade validada: HA e Zigbee2MQTT disponiveis" e "📡 Verificacao de conectividade concluida: ONLINE".
+            Se houver mudanca de modo, espera ver tambem: "🔄 Conectividade alterada: OFFLINE -> ONLINE" e "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
             """,
         ),
         (
@@ -785,8 +785,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             1. Confirma visualmente que a luz comeca ligada.
             2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em online estavel.
             3. Observa se surgem reconfiguracoes detached repetidas sem transicao real.
-            No log, podes ver "▶️  NOVO COMANDO DO INTERRUPTOR", "📡 Verificacao concluida - Estado: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
-            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  Configurando modo ONLINE (detached - HA controla)".
+            No log, podes ver "▶️  Novo comando do interruptor recebido", "📡 Verificacao de conectividade concluida: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
             """,
         ),
         (
@@ -797,8 +797,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             1. Confirma visualmente que a luz comeca ligada.
             2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em offline estavel.
             3. Observa se surgem reconfiguracoes flip repetidas sem transicao real.
-            No log, podes ver "▶️  NOVO COMANDO DO INTERRUPTOR", "📡 Verificacao concluida - Estado: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
-            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
+            No log, podes ver "▶️  Novo comando do interruptor recebido", "📡 Verificacao de conectividade concluida: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)".
             """,
         ),
         (
@@ -812,10 +812,10 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             4. Confirma que a primeira falha faz o sistema assumir offline sem retry.
             5. Se quiseres exercitar novo input, faz um segundo clique 0.5s a 1.5s depois da transicao para offline.
             6. Aguarda o fecho do ciclo e observa logs, estado final da carga e tempo de recuperacao.
-            No log, espera ver uma falha como "❌ Home Assistant OFFLINE - Connection error: ..." ou "❌ Resposta HTTP inesperada: ...".
-            Espera ver tambem: "📡 Verificacao concluida - Estado: OFFLINE" e "⚙️  Configurando modo OFFLINE (flip - controlo direto)".
+            No log, espera ver uma falha como "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: ...)" ou "❌ Verificacao falhou: resposta HTTP inesperada (codigo: ...)".
+            Espera ver tambem: "📡 Verificacao de conectividade concluida: OFFLINE" e "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)".
             Se o clique chegar enquanto existe retry pendente de um check de fundo, esse retry deve ser promovido a fast-fail e fechar sem nova espera.
-            Nao deve aparecer: "🔄 Tentando novamente em 2s...".
+            Nao deve aparecer: "🔄 Verificacao inconclusiva, nova tentativa dentro de 2s".
             PASS se o sistema assumir offline a primeira falha, sem ficar preso, sem logs contraditorios e com um estado final coerente com o ultimo clique relevante.
             FAIL se aparecer retry, se o sistema bloquear, entrar em estados contraditorios ou acabar num estado final incoerente.
             SKIP se nao conseguires reproduzir de forma controlada a falha temporaria.

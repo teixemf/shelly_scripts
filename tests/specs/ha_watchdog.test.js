@@ -127,7 +127,7 @@ test('AUTO-03: falha HTTP faz retry no mesmo ciclo antes de concluir offline', (
 
   assert.equal(countSetConfigMode(runtime, 'flip'), 0);
   assert.equal(callbackCount, 1);
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 1);
 });
 
 test('AUTO-03B: resposta explicita de Zigbee2MQTT desconectado entra logo em offline sem retry', () => {
@@ -141,11 +141,11 @@ test('AUTO-03B: resposta explicita de Zigbee2MQTT desconectado entra logo em off
 
   assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
   assert.equal(runtime.getPendingHttpCount(), 0);
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 0);
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.equal(countSwitchSetOutput(runtime, false), 1);
   assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
-  assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
+  assert.ok(runtime.logs.some((line) => line.includes('Verificacao de conectividade concluida: OFFLINE')));
 });
 
 test('AUTO-03C: clique com HA offline entra logo em offline sem retry de 2s', () => {
@@ -158,11 +158,11 @@ test('AUTO-03C: clique com HA offline entra logo em offline sem retry de 2s', ()
 
   assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
   assert.equal(runtime.getPendingHttpCount(), 0);
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 0);
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.equal(countSwitchSetOutput(runtime, false), 1);
   assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
-  assert.ok(runtime.logs.some((line) => line.includes('Verificacao concluida - Estado: OFFLINE')));
+  assert.ok(runtime.logs.some((line) => line.includes('Verificacao de conectividade concluida: OFFLINE')));
 });
 
 test('AUTO-04: estado duplicado e ignorado sem novo processamento', () => {
@@ -298,7 +298,7 @@ test('AUTO-09: dois consumidores do mesmo check recebem resultado sem perder cal
 
   assert.equal(runtime.getPendingHttpCount(), 0);
   assert.equal(countCalls(runtime, 'HTTP.Request'), httpBeforeOverlap + 1);
-  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: ONLINE'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao de conectividade concluida: ONLINE'), 1);
   assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
 });
 
@@ -315,14 +315,14 @@ test('AUTO-10: retry de check nao interativo pertence ao mesmo ciclo logico e en
   });
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
-  assert.equal(runtime.logs.filter((line) => line.includes('Tentando novamente em 2s')).length, 1);
+  assert.equal(runtime.logs.filter((line) => line.includes('Verificacao inconclusiva, nova tentativa dentro de 2s')).length, 1);
   assert.equal(callbackCount, 0);
 
   runtime.advanceBy(2000);
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
 
   assert.equal(callbackCount, 1);
-  assert.ok(runtime.logs.some((line) => line.includes('ONLINE - HA e Zigbee2MQTT conectados')));
+  assert.ok(runtime.logs.some((line) => line.includes('Conectividade validada: HA e Zigbee2MQTT disponiveis')));
   assert.equal(countSetConfigMode(runtime, 'detached'), detachedCallsBeforeRetryCycle);
   assert.equal(countSetConfigMode(runtime, 'flip'), flipCallsBeforeRetryCycle);
 });
@@ -398,7 +398,7 @@ test('AUTO-14: clique durante retry pendente cancela a espera e preserva o ultim
 
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.ok(runtime.logs.some((line) => line.includes('Processando comando pendente')));
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 1);
 });
 
 test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem novo pedido', () => {
@@ -416,7 +416,7 @@ test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem no
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
   finishCommandWindow(runtime);
 
-  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: ONLINE'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao de conectividade concluida: ONLINE'), 1);
   assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
 });
@@ -434,8 +434,8 @@ test('AUTO-16: clique anexado a check partilhado privilegia fast-fail sem abrir 
 
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 0);
-  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: OFFLINE'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 0);
+  assert.equal(countLogs(runtime, 'Verificacao de conectividade concluida: OFFLINE'), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
   finishCommandWindow(runtime);
 
@@ -572,7 +572,7 @@ test('AUTO-20: clique que chega com retry pendente promove o ciclo para fast-fai
   context.do_online_check();
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
 
   runtime.emitInputState(true);
@@ -582,8 +582,8 @@ test('AUTO-20: clique que chega com retry pendente promove o ciclo para fast-fai
 
   runtime.replyHttpOnce({ code: 500, body: '{}' });
 
-  assert.equal(countLogs(runtime, 'Tentando novamente em 2s'), 1);
-  assert.equal(countLogs(runtime, 'Verificacao concluida - Estado: OFFLINE'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao inconclusiva, nova tentativa dentro de 2s'), 1);
+  assert.equal(countLogs(runtime, 'Verificacao de conectividade concluida: OFFLINE'), 1);
   assert.equal(countSetConfigMode(runtime, 'flip'), 1);
   assert.equal(countSwitchSetOutput(runtime, false), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);

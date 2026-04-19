@@ -177,14 +177,14 @@ class ShellyCliTests(unittest.TestCase):
             ["MAN-01", "MAN-02", "MAN-05A", "MAN-05B", "MAN-06", "MAN-07A", "MAN-07B", "MAN-08"],
         )
         self.assertEqual(len(cases), 8)
-        self.assertIn("Verificacao concluida - Estado: ONLINE", by_id["MAN-01"])
-        self.assertIn("Configurando modo ONLINE", by_id["MAN-01"])
-        self.assertIn("Verificacao concluida - Estado: OFFLINE", by_id["MAN-02"])
+        self.assertIn("Verificacao de conectividade concluida: ONLINE", by_id["MAN-01"])
+        self.assertIn("A aplicar modo fisico ONLINE", by_id["MAN-01"])
+        self.assertIn("Verificacao de conectividade concluida: OFFLINE", by_id["MAN-02"])
         self.assertIn("0.3s a 0.7s", by_id["MAN-05A"])
         self.assertIn("Comando em espera", by_id["MAN-05A"])
         self.assertIn("PASS se", by_id["MAN-05A"])
         self.assertIn("regresso a online", by_id["MAN-05B"])
-        self.assertIn("Verificacao concluida - Estado: ONLINE", by_id["MAN-05B"])
+        self.assertIn("Verificacao de conectividade concluida: ONLINE", by_id["MAN-05B"])
         self.assertIn("2 a 3 segundos", by_id["MAN-07A"])
         self.assertIn("nao deve aparecer repetidamente", by_id["MAN-07A"])
         self.assertIn("2 a 3 segundos", by_id["MAN-07B"])
@@ -193,7 +193,7 @@ class ShellyCliTests(unittest.TestCase):
         self.assertIn("Nao deve aparecer", by_id["MAN-08"])
         self.assertIn("SKIP", by_id["MAN-08"])
         self.assertIn("Confirma de imediato que esse primeiro clique desliga a luz.", by_id["MAN-02"])
-        self.assertIn("Configurando modo OFFLINE", by_id["MAN-02"])
+        self.assertIn("A aplicar modo fisico OFFLINE", by_id["MAN-02"])
         self.assertNotIn("se necessario", by_id["MAN-02"].lower())
 
 
