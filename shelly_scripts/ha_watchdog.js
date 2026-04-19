@@ -1,6 +1,17 @@
 // ========================================
+// CONFIGURAÇÃO INICIAL
+// ========================================
+
+// Definir no dispositivo antes de arrancar o script:
+// const ha_token = "colocar_token_aqui";
+// const ha_port = 8123;
+// const ha_domain = "homeassistant.local";
+// const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
+
+
+// ========================================
 // SHELLY SMART SWITCH FALLBACK SYSTEM
-// v3.0
+// v4.0
 // ========================================
 // 
 // OBJETIVO:
@@ -27,19 +38,6 @@
 // 6. Gestão especial para inicialização Zigbee (~1.5-2s após restauro de alimentação)
 //
 // ========================================
-
-
-// ========================================
-// CONFIGURAÇÃO INICIAL
-// ========================================
-
-// Definir no dispositivo antes de arrancar o script:
-// const ha_token = "colocar_token_aqui";
-// const ha_port = 8123;
-// const ha_domain = "homeassistant.local";
-const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
-
-
 
 const LOG_OFF = 0;
 const LOG_ERROR = 1;
