@@ -644,3 +644,102 @@ test('AUTO-20: clique que chega com retry pendente promove o ciclo para fast-fai
   assert.equal(countSwitchSetOutput(runtime, false), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
 });
+
+test('AUTO-21: falha em Switch.SetConfig para offline nao marca o modo nem bloqueia nova tentativa', () => {
+  const runtime = createFakeRuntime({
+    rpcFailures: [
+      {
+        method: 'Switch.SetConfig',
+        times: 1,
+        when: (params) => params.config?.in_mode === 'flip',
+        errorCode: -103,
+        errorMessage: 'flip failed',
+      },
+    ],
+  });
+  loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+  runtime.emitInputState(false);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+  finishCommandWindow(runtime);
+
+  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+  assert.equal(countLogs(runtime, 'Falha em Switch.SetConfig: -103 (flip failed)'), 1);
+  assert.equal(countLogs(runtime, 'Comando nao confirmado - estado interno mantido'), 1);
+  assert.equal(countLogs(runtime, 'Primeira vez em modo offline'), 0);
+
+  runtime.emitInputState(false);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+
+  assert.equal(countSetConfigMode(runtime, 'flip'), 2);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+});
+
+test('AUTO-22: falha em Switch.SetConfig para online no arranque volta a tentar detached no primeiro clique util', () => {
+  const runtime = createFakeRuntime({
+    inMode: 'flip',
+    switchOutput: true,
+    inputState: false,
+    rpcFailures: [
+      {
+        method: 'Switch.SetConfig',
+        times: 1,
+        when: (params) => params.config?.in_mode === 'detached',
+        errorCode: -104,
+        errorMessage: 'detached failed',
+      },
+    ],
+  });
+  loadHaWatchdog(runtime);
+
+  completeInitialOnlineCheck(runtime);
+
+  assert.equal(countSetConfigMode(runtime, 'detached'), 1);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+  assert.equal(countSwitchSetOutput(runtime, true), 0);
+  assert.equal(countLogs(runtime, 'Falha em Switch.SetConfig: -104 (detached failed)'), 1);
+
+  runtime.emitInputState(true);
+  runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
+
+  assert.equal(countSetConfigMode(runtime, 'detached'), 2);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+  assert.equal(countSwitchSetOutput(runtime, true), 0);
+});
+
+test('AUTO-23: falha em Switch.Set no clique de transicao nao marca o estado como concluido', () => {
+  const runtime = createFakeRuntime({
+    switchOutput: true,
+    inputState: false,
+    rpcFailures: [
+      {
+        method: 'Switch.Set',
+        times: 1,
+        when: (params) => params.on === false,
+        errorCode: -105,
+        errorMessage: 'set failed',
+      },
+    ],
+  });
+  loadHaWatchdog(runtime, { log_verbosity_override: 3 });
+
+  completeInitialOnlineCheck(runtime);
+  runtime.emitInputState(true);
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+  finishCommandWindow(runtime);
+
+  assert.equal(countSwitchSetOutput(runtime, false), 1);
+  assert.equal(runtime.getSwitchOutput(), true);
+  assert.equal(countLogs(runtime, 'Falha em Switch.Set: -105 (set failed)'), 1);
+  assert.equal(countLogs(runtime, 'Comando nao confirmado - estado interno mantido'), 1);
+
+  const httpCallsBeforeRetry = countCalls(runtime, 'HTTP.Request');
+
+  waitForOfflineSafetyWindow(runtime);
+  runtime.emitInputState(true);
+
+  assert.equal(countCalls(runtime, 'HTTP.Request'), httpCallsBeforeRetry + 1);
+  assert.equal(countLogs(runtime, 'IGNORADO - Estado duplicado'), 0);
+});

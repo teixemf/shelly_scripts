@@ -13,6 +13,13 @@ function createFakeRuntime(options = {}) {
   const logs = [];
   const shellyCalls = [];
   const eventHandlers = [];
+  const rpcFailures = (options.rpcFailures || []).map((failure) => ({
+    times: failure.times ?? 1,
+    method: failure.method,
+    errorCode: failure.errorCode ?? -1,
+    errorMessage: failure.errorMessage ?? 'Injected RPC failure',
+    when: failure.when,
+  }));
 
   let nextTimerId = 1;
   const timers = new Map();
@@ -41,11 +48,32 @@ function createFakeRuntime(options = {}) {
 
   const pendingHttp = [];
 
+  function consumeRpcFailure(method, params) {
+    for (const failure of rpcFailures) {
+      if (failure.times <= 0) continue;
+      if (failure.method !== method) continue;
+      if (failure.when && !failure.when(params)) continue;
+
+      failure.times -= 1;
+      return failure;
+    }
+
+    return null;
+  }
+
   function defaultShellyCall(method, params, cb) {
     shellyCalls.push({ method, params });
 
     if (method === 'HTTP.Request') {
       pendingHttp.push({ cb, method, params });
+      return;
+    }
+
+    const injectedFailure = consumeRpcFailure(method, params);
+    if (injectedFailure) {
+      if (typeof cb === 'function') {
+        cb(undefined, injectedFailure.errorCode, injectedFailure.errorMessage);
+      }
       return;
     }
 

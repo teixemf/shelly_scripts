@@ -262,19 +262,30 @@ function getSwitchOutput(callback) {
    });
 }
 
+function logRpcFailure(method, error_code, error_message) {
+   logMessage(LOG_ERROR, "❌ Falha em " + method + ": " +
+              error_code + (error_message ? " (" + error_message + ")" : ""));
+}
+
 function applySwitchOutput(target_output, callback) {
    logMessage(LOG_INFO, "💡 Aplicando estado local do clique inicial: " + (target_output ? "ON" : "OFF"));
    Shelly.call("Switch.Set", {
       'id': 0,
       'on': target_output
-   }, function() {
-      callback();
+   }, function(result, error_code, error_message) {
+      if (error_code !== 0) {
+         logRpcFailure("Switch.Set", error_code, error_message);
+         callback(false);
+         return;
+      }
+
+      callback(true);
    });
 }
 
 function setOfflineModeIfNeeded(callback) {
    if (current_mode === MODE_OFFLINE) {
-      callback(false);
+      callback(true, false);
       return;
    }
 
@@ -286,16 +297,22 @@ function setOfflineModeIfNeeded(callback) {
          "in_mode": "flip",
          "initial_state": "off"
       }
-   }, function() {
+   }, function(result, error_code, error_message) {
+      if (error_code !== 0) {
+         logRpcFailure("Switch.SetConfig", error_code, error_message);
+         callback(false, false);
+         return;
+      }
+
       beginOfflineSafetyWindow();
       current_mode = MODE_OFFLINE;
-      callback(true);
+      callback(true, true);
    });
 }
 
 function setOnlineModeIfNeeded(callback) {
    if (current_mode === MODE_ONLINE) {
-      callback(false);
+      callback(true, false);
       return;
    }
 
@@ -307,14 +324,24 @@ function setOnlineModeIfNeeded(callback) {
          "in_mode": "detached",
          "initial_state": "on"
       }
-   }, function() {
+   }, function(result, error_code, error_message) {
+      if (error_code !== 0) {
+         logRpcFailure("Switch.SetConfig", error_code, error_message);
+         callback(false, false);
+         return;
+      }
+
       current_mode = MODE_ONLINE;
-      callback(true);
+      callback(true, true);
    });
 }
 
-function finishCommandCycle(state) {
-   last_processed_state = state;
+function finishCommandCycle(state, command_succeeded) {
+   if (command_succeeded) {
+      last_processed_state = state;
+   } else {
+      logMessage(LOG_INFO, "⚠️  Comando nao confirmado - estado interno mantido");
+   }
    
    Timer.set(command_process_time, false, function() {
       is_processing = false;
@@ -348,8 +375,12 @@ function reconcileStartupModeIfNeeded() {
       }
 
       logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado ONLINE");
-      setOnlineModeIfNeeded(function() {
-         Shelly.call("Switch.Set", {'id': 0, "on": true});
+      setOnlineModeIfNeeded(function(success) {
+         if (!success) {
+            return;
+         }
+
+         applySwitchOutput(true, function() {});
       });
       return;
    }
@@ -364,14 +395,19 @@ function reconcileStartupModeIfNeeded() {
 
 function applyOfflineCommand(state, callback) {
    if (current_mode === MODE_OFFLINE) {
-      callback();
+      callback(true);
       return;
    }
 
    getSwitchOutput(function(current_output) {
-      setOfflineModeIfNeeded(function(changed_mode) {
+      setOfflineModeIfNeeded(function(success, changed_mode) {
+         if (!success) {
+            callback(false);
+            return;
+         }
+
          if (!changed_mode) {
-            callback();
+            callback(true);
             return;
          }
 
@@ -379,7 +415,7 @@ function applyOfflineCommand(state, callback) {
 
          if (current_output === null) {
             logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
-            callback();
+            callback(true);
             return;
          }
 
@@ -391,23 +427,28 @@ function applyOfflineCommand(state, callback) {
 function applyOnlineCommand(state, callback) {
    const coming_from_offline = current_mode === MODE_OFFLINE;
 
-   setOnlineModeIfNeeded(function(changed_mode) {
+   setOnlineModeIfNeeded(function(success, changed_mode) {
+      if (!success) {
+         callback(false);
+         return;
+      }
+
       if (coming_from_offline) {
          if (changed_mode) {
             armModeChangeGuard(state);
          }
          logMessage(LOG_INFO, "💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
-         callback();
+         callback(true);
          return;
       }
 
       if (changed_mode) {
-         callback();
+         callback(true);
          return;
       }
 
       logMessage(LOG_DEBUG, "💡 Modo online estavel - sem reenvio redundante do estado da carga");
-      callback();
+      callback(true);
    });
 }
 
@@ -426,12 +467,12 @@ function processCommand(state) {
       logMessage(LOG_INFO, "📡 Verificacao de conectividade concluida: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
       
       if (online_status === 0) {
-         applyOfflineCommand(state, function() {
-            finishCommandCycle(state);
+         applyOfflineCommand(state, function(command_succeeded) {
+            finishCommandCycle(state, command_succeeded);
          });
       } else {
-         applyOnlineCommand(state, function() {
-            finishCommandCycle(state);
+         applyOnlineCommand(state, function(command_succeeded) {
+            finishCommandCycle(state, command_succeeded);
          });
       }
    }, true);
