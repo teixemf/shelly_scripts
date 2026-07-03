@@ -96,7 +96,7 @@ test('AUTO-02: clique com sistema online mantem relay ligado e modo detached', (
   completeOnlineCommand(runtime, true);
 
   assert.equal(countCalls(runtime, 'Switch.Set'), switchSetCallsBeforeClick);
-  assert.ok(countSetConfigMode(runtime, 'detached') >= 1);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
   assert.equal(runtime.getSwitchOutput(), true);
 });
 
@@ -444,7 +444,7 @@ test('AUTO-13: overlap entre timer recorrente e clique nao deixa checks paralelo
 
   runtime.replyHttpOnce({ code: 200, body: '{"state":"on"}' });
 
-  assert.ok(countSetConfigMode(runtime, 'detached') >= 1);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
   finishCommandWindow(runtime);
   assert.ok(runtime.logs.some((line) => line.includes('COMANDO CONCLUIDO')));
 });

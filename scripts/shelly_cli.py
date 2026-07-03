@@ -384,11 +384,11 @@ def print_test_session_header(snapshot: dict[str, Any], remote_name: str) -> Non
 
 def print_test_preconditions() -> None:
     print("Condicoes iniciais antes de comecar:")
-    print("- O script TEST-ha_watchdog deve estar carregado e a correr no Shelly.")
+    print("- O script remoto indicado acima deve estar carregado e a correr no Shelly.")
     print("- O interruptor fisico deve estar ligado ao input:0.")
     print("- A lampada Zigbee deve estar ligada atraves do relay do Shelly.")
     print("- O log do Shelly deve estar aberto para observacao em tempo real.")
-    print("- Para comecar a bateria, assume-se estado inicial online: HA e Zigbee2MQTT acessiveis.")
+    print("- Para comecar a bateria, assume-se que a infraestrutura smart configurada esta acessivel.")
     print("- Durante os testes normais, evita sequencias repetidas de cortes do relay.")
     print("")
 
@@ -714,7 +714,7 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             "Modo online mantem controlo no HA (detached)",
             """
             Estado inicial a observar: luz ligada e alimentada fisicamente.
-            1. Garante que HA e Zigbee2MQTT estao online.
+            1. Garante que a infraestrutura smart configurada esta online.
             2. Confirma visualmente que a luz comeca ligada.
             3. Clica uma vez no interruptor fisico.
             4. Confirma que a lampada nao perde alimentacao fisica.
@@ -726,7 +726,7 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
         ),
         (
             "MAN-02",
-            "Queda de HA/Z2M ativa fallback local (flip)",
+            "Queda da infraestrutura smart ativa fallback local (flip)",
             """
             Estado inicial a observar: luz ligada antes da queda.
             1. Confirma visualmente que a luz comeca ligada.
@@ -745,7 +745,7 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             "Cliques rapidos na transicao para offline",
             """
             Estado inicial a observar: luz ligada e sistema online, pronto para uma transicao real para offline.
-            1. Prepara a transicao desligando HA/Z2M ou simulando indisponibilidade do endpoint.
+            1. Prepara a transicao desligando a infraestrutura validada pelo script ou simulando indisponibilidade do endpoint.
             2. Faz um primeiro clique para desencadear a verificacao.
             3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
             4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
@@ -760,7 +760,7 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             "Cliques rapidos na transicao para online",
             """
             Estado inicial a observar: fallback ativo, luz ligada e sistema pronto para um regresso real a online.
-            1. Prepara a transicao restabelecendo HA/Z2M.
+            1. Prepara a transicao restabelecendo a infraestrutura validada pelo script.
             2. Faz um primeiro clique para desencadear a verificacao.
             3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
             4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
@@ -777,10 +777,10 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             Estado inicial a observar: fallback ja ativo e luz ligada.
             1. Coloca o sistema em offline com fallback ativo.
             2. Confirma visualmente que a luz comeca ligada nesse estado.
-            3. Restabelece HA/Z2M.
+            3. Restabelece a infraestrutura validada pelo script.
             4. Faz um clique que desligue a luz, ou aguarda o proximo ciclo e usa esse clique para desencadear o regresso a online.
             5. Confirma regresso a detached sem a carga voltar a ligar sozinha.
-            No log, espera ver: "✅ Conectividade validada: HA e Zigbee2MQTT disponiveis" e "📡 Verificacao de conectividade concluida: ONLINE".
+            No log, espera ver uma mensagem "✅ Conectividade validada" e "📡 Verificacao de conectividade concluida: ONLINE".
             Se houver mudanca de modo, espera ver tambem: "🔄 Conectividade alterada: OFFLINE -> ONLINE" e "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
             """,
         ),
@@ -800,7 +800,7 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             "MAN-07B",
             "Sem reconfiguracoes flip desnecessarias em offline estavel",
             """
-            Estado inicial a observar: luz ligada, HA/Z2M indisponiveis e sistema ja estabilizado em flip.
+            Estado inicial a observar: luz ligada, infraestrutura smart indisponivel e sistema ja estabilizado em flip.
             1. Confirma visualmente que a luz comeca ligada.
             2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em offline estavel.
             3. Observa se surgem reconfiguracoes flip repetidas sem transicao real.

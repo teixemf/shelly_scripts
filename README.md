@@ -1,11 +1,22 @@
 # Shelly Smart Switch Fallback
 
-Este repositorio contem um script Shelly que alterna entre:
+Este repositorio contem scripts Shelly que alternam entre:
 
-- `detached` quando Home Assistant e Zigbee2MQTT estao disponiveis
+- `detached` quando a infraestrutura validada pela variante escolhida esta disponivel
 - `flip` quando a infraestrutura smart falha, devolvendo controlo local ao interruptor
 
-O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando HA ou Zigbee2MQTT ficam offline.
+O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando a infraestrutura validada pelo script fica offline.
+
+## Variantes disponíveis
+
+- `shelly_scripts/ha_watchdog.js`: valida Home Assistant e a entidade de ligação do bridge Zigbee2MQTT.
+- `shelly_scripts/ha_watchdog_zha.js`: para instalações ZHA, valida apenas se a API autenticada do Home Assistant confirma que está activa. Esta variante assume que o ZHA está operacional enquanto o HA estiver online; uma falha isolada do coordenador ZHA não activa o fallback.
+
+Para fazer deploy da variante ZHA:
+
+```bash
+SHELLY_SCRIPT_PATH=shelly_scripts/ha_watchdog_zha.js make deploy
+```
 
 ## Como correr os testes
 
