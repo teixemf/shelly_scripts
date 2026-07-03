@@ -1,7 +1,7 @@
 import io
 import json
 import unittest
-from contextlib import contextmanager
+from contextlib import redirect_stdout
 from unittest import mock
 
 from scripts.shelly_cli import (
@@ -9,10 +9,13 @@ from scripts.shelly_cli import (
     ShellyCliError,
     ShellyRpcClient,
     build_assisted_cases,
+    configure_and_start_script,
+    derive_production_remote_name,
     encode_rpc_query_params,
     fetch_eval_snapshot,
     render_script,
     normalize_case_answer,
+    replace_named_script,
     verify_uploaded_code,
     split_code_chunks,
     upload_script_code,
@@ -88,6 +91,42 @@ class ByteOffsetCodeClient:
         return {"data": data, "left": max(left, 0)}
 
 
+class ScriptLifecycleClient:
+    def __init__(self, running=True):
+        self.deleted = []
+        self.created = []
+        self.started = []
+        self.set_configs = []
+        self.scripts = [{"id": 3, "name": "ha_watchdog"}]
+        self.running = running
+
+    def rpc(self, method, params=None):
+        if method == "Script.List":
+            return {"scripts": list(self.scripts)}
+        if method == "Script.GetStatus":
+            return {"running": self.running}
+        if method == "Script.Stop":
+            self.running = False
+            return {}
+        if method == "Script.Delete":
+            self.deleted.append(params["id"])
+            self.scripts = [script for script in self.scripts if script["id"] != params["id"]]
+            return {}
+        if method == "Script.Create":
+            script = {"id": 4, "name": params["name"]}
+            self.created.append(script)
+            self.scripts.append(script)
+            return {"id": script["id"]}
+        if method == "Script.SetConfig":
+            self.set_configs.append(params)
+            return {}
+        if method == "Script.Start":
+            self.started.append(params["id"])
+            self.running = True
+            return {}
+        raise AssertionError(f"RPC inesperada: {method} {params}")
+
+
 class ShellyCliTests(unittest.TestCase):
     def test_get_serializes_query_params_in_rpc_style(self):
         opener = RecordingOpener({"result": {"ok": True}})
@@ -151,6 +190,45 @@ class ShellyCliTests(unittest.TestCase):
 
         self.assertIn('print("🚀 ação útil")', rendered)
         self.assertIn("// FUNÇÃO", rendered)
+
+    def test_production_remote_name_defaults_to_script_stem(self):
+        self.assertEqual(
+            derive_production_remote_name("shelly_scripts/ha_watchdog.js", None),
+            "ha_watchdog",
+        )
+        self.assertEqual(
+            derive_production_remote_name("ignored.js", "luz_sala"),
+            "luz_sala",
+        )
+
+    def test_configure_and_start_can_enable_script_on_boot(self):
+        client = ScriptLifecycleClient(running=False)
+
+        status = configure_and_start_script(client, 4, enable_on_boot=True)
+
+        self.assertEqual(status, {"running": True})
+        self.assertEqual(client.set_configs, [{"id": 4, "config": {"enable": True}}])
+        self.assertEqual(client.started, [4])
+
+    def test_replace_running_script_asks_before_deleting(self):
+        client = ScriptLifecycleClient(running=True)
+
+        with redirect_stdout(io.StringIO()), mock.patch("builtins.input", return_value="s"):
+            script = replace_named_script(client, "ha_watchdog")
+
+        self.assertEqual(script, {"id": 4, "name": "ha_watchdog"})
+        self.assertEqual(client.deleted, [3])
+        self.assertEqual(client.created, [{"id": 4, "name": "ha_watchdog"}])
+
+    def test_replace_running_script_can_be_cancelled(self):
+        client = ScriptLifecycleClient(running=True)
+
+        with redirect_stdout(io.StringIO()), mock.patch("builtins.input", return_value=""):
+            with self.assertRaises(ShellyCliError):
+                replace_named_script(client, "ha_watchdog")
+
+        self.assertEqual(client.deleted, [])
+        self.assertEqual(client.created, [])
 
     def test_verify_uploaded_code_uses_byte_offsets(self):
         code = 'print("😀 ação")\n// FUNÇÃO\n'

@@ -37,6 +37,7 @@ Os runners incluidos usam o reporter `spec` com `FORCE_COLOR=1`, para que o outp
 O fluxo de hardware passa agora pelo `Makefile`:
 
 ```bash
+make help
 make deploy
 make deploy test
 ```
@@ -84,6 +85,40 @@ ENV_FILE=.env.shelly make deploy test
 ```
 
 O fluxo normal de `make deploy test` nao faz sequencias automaticas de cortes repetidos no relay, para reduzir o risco de factory reset da lampada Zigbee.
+
+## Deploy de producao
+
+Para carregar um script completo sem depender do copy-paste da Web UI:
+
+```bash
+make deploy-prod SCRIPT=shelly_scripts/ha_watchdog.js SHELLY_IP=192.168.1.50
+```
+
+Para a variante ZHA, muda apenas o ficheiro:
+
+```bash
+make deploy-prod SCRIPT=shelly_scripts/ha_watchdog_zha.js SHELLY_IP=192.168.1.50
+```
+
+Por defeito, o nome remoto e o nome do ficheiro sem extensao e o script fica
+configurado para arrancar automaticamente no boot do Shelly. Se ja existir um
+script remoto com o mesmo nome a correr, o comando pede confirmacao antes de o
+substituir.
+
+Para arrancar agora mas nao activar o arranque automatico no boot:
+
+```bash
+make deploy-prod SCRIPT=shelly_scripts/ha_watchdog.js SHELLY_IP=192.168.1.50 NO_START_ON_BOOT=1
+```
+
+Para automatizar uma substituicao sem pergunta interactiva, usa apenas quando
+tiveres a certeza do alvo:
+
+```bash
+make deploy-prod SCRIPT=shelly_scripts/ha_watchdog.js SHELLY_IP=192.168.1.50 ASSUME_YES=1
+```
+
+Tambem podes definir `SHELLY_HOST` no `.env` e omitir `SHELLY_IP`.
 
 Se for preciso estudar esse limite, existe um fluxo separado e assistido:
 

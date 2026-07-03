@@ -236,7 +236,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     common.add_argument(
         "--script-name",
         default=os.getenv("SHELLY_SCRIPT_NAME"),
-        help="Nome remoto do script. Default: TEST-<basename>",
+        help="Nome remoto do script. Default: depende do comando",
     )
     common.add_argument(
         "--timeout",
@@ -249,6 +249,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     deploy.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
     deploy.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
     deploy.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
+
+    deploy_prod = subparsers.add_parser(
+        "deploy-prod",
+        parents=[common],
+        help="Faz deploy de producao do script",
+    )
+    deploy_prod.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
+    deploy_prod.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
+    deploy_prod.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
+    deploy_prod.add_argument(
+        "--no-enable-on-boot",
+        action="store_false",
+        dest="enable_on_boot",
+        help="Carrega e arranca o script agora, mas nao o inicia no arranque do Shelly",
+    )
+    deploy_prod.add_argument(
+        "--yes",
+        action="store_true",
+        help="Substitui scripts existentes sem pedir confirmacao",
+    )
+    deploy_prod.set_defaults(enable_on_boot=True)
 
     test = subparsers.add_parser("test", parents=[common], help="Corre testes assistidos em CLI")
 
@@ -302,6 +323,12 @@ def derive_remote_name(script_path: Path, explicit_name: str | None) -> str:
     if explicit_name:
         return explicit_name
     return f"TEST-{script_path.stem}"
+
+
+def derive_production_remote_name(script_path: Path, explicit_name: str | None) -> str:
+    if explicit_name:
+        return explicit_name
+    return Path(script_path).stem
 
 
 def render_script(
@@ -532,8 +559,12 @@ def split_code_chunks(code: str, max_bytes: int) -> list[str]:
     return chunks
 
 
-def configure_and_start_script(client: ShellyRpcClient, script_id: int) -> dict[str, Any]:
-    client.rpc("Script.SetConfig", {"id": script_id, "config": {"enable": False}})
+def configure_and_start_script(
+    client: ShellyRpcClient,
+    script_id: int,
+    enable_on_boot: bool = False,
+) -> dict[str, Any]:
+    client.rpc("Script.SetConfig", {"id": script_id, "config": {"enable": enable_on_boot}})
     client.rpc("Script.Start", {"id": script_id})
     for _ in range(5):
         status = client.rpc("Script.GetStatus", {"id": script_id})
@@ -541,6 +572,60 @@ def configure_and_start_script(client: ShellyRpcClient, script_id: int) -> dict[
             return status
         time.sleep(0.2)
     raise ShellyCliError(f"O script nao arrancou corretamente: {status}")
+
+
+def find_script_by_name(
+    client: ShellyRpcClient,
+    remote_name: str,
+) -> dict[str, Any] | None:
+    for script in list_scripts(client):
+        if script.get("name") == remote_name:
+            return script
+    return None
+
+
+def confirm_replace_running_script(
+    client: ShellyRpcClient,
+    script: dict[str, Any],
+    remote_name: str,
+    assume_yes: bool,
+) -> None:
+    status = client.rpc("Script.GetStatus", {"id": script["id"]})
+    if not status.get("running") or assume_yes:
+        return
+
+    print(
+        f"Ja existe um script remoto chamado '{remote_name}' a correr "
+        f"no slot {script['id']}."
+    )
+    while True:
+        try:
+            answer = input("Queres substituir este script? [s/N]: ").strip().lower()
+        except EOFError as exc:
+            raise ShellyCliError(
+                "Substituicao cancelada: nao foi possivel ler confirmacao."
+            ) from exc
+
+        if answer in {"s", "sim", "y", "yes"}:
+            return
+        if answer in {"", "n", "nao", "não", "no"}:
+            raise ShellyCliError("Deploy cancelado pelo utilizador.")
+
+        print("Resposta invalida. Usa 's' para substituir ou ENTER para cancelar.")
+
+
+def replace_named_script(
+    client: ShellyRpcClient,
+    remote_name: str,
+    assume_yes: bool = False,
+) -> dict[str, Any]:
+    existing = find_script_by_name(client, remote_name)
+    if existing is not None:
+        confirm_replace_running_script(client, existing, remote_name, assume_yes)
+        stop_script_if_running(client, existing["id"])
+        client.rpc("Script.Delete", {"id": existing["id"]})
+
+    return get_or_create_script(client, remote_name)
 
 
 def deploy(args: argparse.Namespace) -> int:
@@ -573,6 +658,40 @@ def deploy(args: argparse.Namespace) -> int:
     print(f"- Slot: {script_id}")
     print(f"- Nome remoto: {remote_name}")
     print(f"- Running: {status.get('running')}")
+    return 0
+
+
+def deploy_production(args: argparse.Namespace) -> int:
+    script_path = Path(args.script_path)
+    remote_name = derive_production_remote_name(script_path, args.script_name)
+    auth_user, auth_password = resolve_credentials(args.user, args.password)
+    client = ShellyRpcClient(
+        resolve_required(args.host, "SHELLY_HOST"),
+        auth_user,
+        auth_password,
+        args.timeout,
+    )
+    snapshot = get_device_snapshot(client)
+    print_device_banner(snapshot, remote_name)
+
+    rendered = render_script(
+        script_path,
+        resolve_required(args.ha_domain, "HA_DOMAIN"),
+        resolve_required(args.ha_port, "HA_PORT"),
+        resolve_required(args.ha_token, "HA_TOKEN"),
+    )
+
+    script = replace_named_script(client, remote_name, args.yes)
+    script_id = script["id"]
+    print(f"A preparar deploy de producao para o slot {script_id} ({remote_name})...")
+    upload_script_code(client, script_id, rendered)
+    status = configure_and_start_script(client, script_id, args.enable_on_boot)
+
+    print("Deploy de producao concluido com sucesso.")
+    print(f"- Slot: {script_id}")
+    print(f"- Nome remoto: {remote_name}")
+    print(f"- Running: {status.get('running')}")
+    print(f"- Arranque no boot: {args.enable_on_boot}")
     return 0
 
 
@@ -950,6 +1069,8 @@ def main() -> int:
     try:
         if args.command == "deploy":
             return deploy(args)
+        if args.command == "deploy-prod":
+            return deploy_production(args)
         if args.command == "test":
             return run_assisted_tests(args)
         if args.command == "characterize-relay-reset-window":
