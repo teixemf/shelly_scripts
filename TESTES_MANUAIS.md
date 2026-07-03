@@ -7,7 +7,7 @@ Este ficheiro lista cenários que **não** podem ser validados de forma fiável 
 - Script de teste `TEST-ha_watchdog` carregado no Shelly Plus 1, tipicamente via `make deploy`.
 - Interruptor físico ligado ao `input:0`.
 - Lâmpada Zigbee ligada através do relay do Shelly.
-- Home Assistant e Zigbee2MQTT acessíveis para cenários online.
+- Infraestrutura configurada acessível para cenários online: HA e Zigbee2MQTT no modo `zigbee2mqtt`, ou HA no modo `zha`.
 - Log em tempo real do Shelly disponível para observar mensagens.
 
 ## Fluxo recomendado
@@ -48,7 +48,7 @@ Importante:
 
 **Passos:**
 
-1. Garantir HA e Zigbee2MQTT online.
+1. Garantir que a infraestrutura configurada está online.
 2. Clicar no interruptor.
 3. Confirmar no log que o sistema ficou, ou permaneceu, em `online`.
 4. Validar que a lâmpada não perde alimentação física.
@@ -58,7 +58,7 @@ Importante:
 - O sistema deve ficar em `online`.
 - O log deve mostrar `📡 Verificacao de conectividade concluida: ONLINE`.
 - Se houver transição real para `online`, o log deve mostrar `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)`.
-- Em `online` já estável, pode aparecer `✅ Conectividade validada: HA e Zigbee2MQTT disponiveis` sem nova reconfiguração.
+- Em `online` já estável, deve aparecer uma mensagem `✅ Conectividade validada` sem nova reconfiguração.
 - A lâmpada não deve perder alimentação física nem dar sinais de reboot Zigbee.
 
 **PASS:** o Shelly mantém `detached` e a luz continua alimentada fisicamente.
@@ -67,7 +67,7 @@ Importante:
 
 ---
 
-### MAN-02 — Queda de HA/Z2M ativa fallback local (`flip`)
+### MAN-02 — Queda da infraestrutura validada ativa fallback local (`flip`)
 
 **Risco coberto:** `HWD-005`, incluindo a transição técnica para `offline` e a exigência de que o primeiro clique após a queda tenha efeito útil imediato na carga.
 
@@ -164,16 +164,16 @@ Importante:
 
 1. Colocar sistema em `offline` com fallback ativo.
 2. Confirmar visualmente que a luz começa ligada nesse estado.
-3. Restabelecer HA/Z2M.
+3. Restabelecer a infraestrutura validada pelo modo configurado.
 4. Fazer um clique que desligue a luz, ou aguardar o próximo ciclo e usar esse clique para desencadear o regresso a `online`.
 5. Confirmar que a carga não volta a ligar sozinha durante a mudança para `detached`.
 
 **Observar:**
 
 - Em `offline`, o Shelly deve estar em `flip` e o controlo local deve funcionar.
-- Depois de HA/Z2M voltarem, a mudança para `online` pode só acontecer no próximo ciclo de verificação ou no próximo clique.
+- Depois de a infraestrutura voltar, a mudança para `online` pode só acontecer no próximo ciclo de verificação ou no próximo clique.
 - Se o clique de recuperação desligar a luz, esse estado físico deve ser preservado durante a mudança para `detached`.
-- O log deve mostrar `✅ Conectividade validada: HA e Zigbee2MQTT disponiveis`.
+- O log deve mostrar uma mensagem `✅ Conectividade validada` adequada ao modo configurado.
 - O log deve mostrar `📡 Verificacao de conectividade concluida: ONLINE`.
 - Se houver mudança de modo, o log deve mostrar `🔄 Conectividade alterada: OFFLINE -> ONLINE` e `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)`.
 

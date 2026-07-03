@@ -1,21 +1,21 @@
 # Shelly Smart Switch Fallback
 
-Este repositorio contem scripts Shelly que alternam entre:
+Este repositorio contem um script Shelly que alterna entre:
 
-- `detached` quando a infraestrutura validada pela variante escolhida esta disponivel
+- `detached` quando a infraestrutura validada pela integração configurada esta disponivel
 - `flip` quando a infraestrutura smart falha, devolvendo controlo local ao interruptor
 
 O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando a infraestrutura validada pelo script fica offline.
 
-## Variantes disponíveis
+## Integrações suportadas
 
-- `shelly_scripts/ha_watchdog.js`: valida Home Assistant e a entidade de ligação do bridge Zigbee2MQTT.
-- `shelly_scripts/ha_watchdog_zha.js`: para instalações ZHA, valida apenas se a API autenticada do Home Assistant confirma que está activa. Esta variante assume que o ZHA está operacional enquanto o HA estiver online; uma falha isolada do coordenador ZHA não activa o fallback.
+- `ZIGBEE_INTEGRATION=zigbee2mqtt` (predefinição): valida Home Assistant e a entidade de ligação do bridge Zigbee2MQTT.
+- `ZIGBEE_INTEGRATION=zha`: valida apenas se a API autenticada do Home Assistant confirma que está activa. Neste modo assume-se que o ZHA está operacional enquanto o HA estiver online; uma falha isolada do coordenador ZHA não activa o fallback.
 
-Para fazer deploy da variante ZHA:
+O mesmo `shelly_scripts/ha_watchdog.js` é usado nos dois modos. Para fazer deploy num setup ZHA:
 
 ```bash
-SHELLY_SCRIPT_PATH=shelly_scripts/ha_watchdog_zha.js make deploy
+ZIGBEE_INTEGRATION=zha make deploy
 ```
 
 ## Como correr os testes
@@ -52,6 +52,7 @@ Variaveis esperadas no ambiente:
 - `HA_DOMAIN`
 - `HA_PORT`
 - `HA_TOKEN`
+- `ZIGBEE_INTEGRATION` (`zigbee2mqtt` por predefinição; usar `zha` para ZHA)
 
 Tambem podes guardar estas variaveis num ficheiro `.env` na raiz do repositorio, ou noutro caminho via `ENV_FILE=/caminho/ficheiro.env`.
 
@@ -63,6 +64,7 @@ SHELLY_HOST=192.168.1.50
 HA_DOMAIN=homeassistant.local
 HA_PORT=8123
 HA_TOKEN=xxxxx
+ZIGBEE_INTEGRATION=zigbee2mqtt
 ```
 
 Se o Shelly tiver autenticacao activa, acrescenta tambem:
@@ -94,10 +96,10 @@ Para carregar um script completo sem depender do copy-paste da Web UI:
 make deploy-prod SCRIPT=shelly_scripts/ha_watchdog.js SHELLY_IP=192.168.1.50
 ```
 
-Para a variante ZHA, muda apenas o ficheiro:
+Para ZHA, mantém o mesmo ficheiro e muda apenas a configuração:
 
 ```bash
-make deploy-prod SCRIPT=shelly_scripts/ha_watchdog_zha.js SHELLY_IP=192.168.1.50
+make deploy-prod SCRIPT=shelly_scripts/ha_watchdog.js SHELLY_IP=192.168.1.50 ZIGBEE_INTEGRATION=zha
 ```
 
 Por defeito, o nome remoto e o nome do ficheiro sem extensao e o script fica

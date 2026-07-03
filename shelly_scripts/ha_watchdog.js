@@ -6,6 +6,7 @@
 // const ha_token = "colocar_token_aqui";
 // const ha_port = 8123;
 // const ha_domain = "homeassistant.local";
+// const zigbee_integration = "zigbee2mqtt"; // "zigbee2mqtt" ou "zha"
 // const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
 
 
@@ -29,7 +30,7 @@
 //   └─ Garante controlo sempre funcional mesmo sem rede/servidor
 // 
 // FUNCIONAMENTO:
-// 1. Verifica estado do HA + Zigbee2MQTT a cada 5 minutos (online) ou 30s (offline)
+// 1. Verifica a infraestrutura configurada a cada 5 minutos (online) ou 30s (offline)
 // 2. Ao pressionar interruptor, verifica estado imediatamente
 // 3. Em checks de fundo, se falhar 1x faz retry após 2s (evita falsos positivos)
 //    Em checks disparados por clique, privilegia resposta rápida ao utilizador
@@ -46,7 +47,10 @@ const LOG_DEBUG = 3;
 const MODE_UNKNOWN = "unknown";
 const MODE_ONLINE = "online";
 const MODE_OFFLINE = "offline";
-const ha_url = "http://" + ha_domain + ":" + ha_port + "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state";
+const ZIGBEE_INTEGRATION_ZHA = "zha";
+const uses_zha = zigbee_integration === ZIGBEE_INTEGRATION_ZHA;
+const ha_url = "http://" + ha_domain + ":" + ha_port +
+   (uses_zha ? "/api/" : "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state");
 let online_status = 0;
 const http_timeout = 1;
 const check_interval = 5 * 60;
@@ -133,12 +137,20 @@ function processHttpResponse(result, error_code, error) {
       try {
          const response = JSON.parse(result.body);
          
-         if (response.state === "on") {
+         const connectivity_available = uses_zha ?
+            response.message === "API running." :
+            response.state === "on";
+
+         if (connectivity_available) {
             online_status = 1;
-            logMessage(LOG_INFO, "✅ Conectividade validada: HA e Zigbee2MQTT disponiveis");
+            logMessage(LOG_INFO, uses_zha ?
+               "✅ Conectividade validada: Home Assistant disponivel (ZHA assumido disponivel)" :
+               "✅ Conectividade validada: HA e Zigbee2MQTT disponiveis");
          } else {
             online_status = 0;
-            logMessage(LOG_INFO, "⚠️  Verificacao concluida: HA disponivel, Zigbee2MQTT indisponivel");
+            logMessage(LOG_INFO, uses_zha ?
+               "⚠️  Verificacao concluida: resposta da API do Home Assistant nao reconhecida" :
+               "⚠️  Verificacao concluida: HA disponivel, Zigbee2MQTT indisponivel");
          }
          
       } catch (e) {

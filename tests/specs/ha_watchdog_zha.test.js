@@ -9,7 +9,7 @@ const { loadHaWatchdog } = require('../runtime/load_ha_watchdog');
 function loadZhaWatchdog(runtime, config = {}) {
   return loadHaWatchdog(runtime, {
     ...config,
-    script_filename: 'ha_watchdog_zha.js',
+    zigbee_integration: 'zha',
   });
 }
 

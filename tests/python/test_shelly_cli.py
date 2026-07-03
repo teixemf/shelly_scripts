@@ -13,9 +13,10 @@ from scripts.shelly_cli import (
     derive_production_remote_name,
     encode_rpc_query_params,
     fetch_eval_snapshot,
-    render_script,
     normalize_case_answer,
+    render_script,
     replace_named_script,
+    resolve_zigbee_integration,
     verify_uploaded_code,
     split_code_chunks,
     upload_script_code,
@@ -190,6 +191,26 @@ class ShellyCliTests(unittest.TestCase):
 
         self.assertIn('print("🚀 ação útil")', rendered)
         self.assertIn("// FUNÇÃO", rendered)
+        self.assertIn('const zigbee_integration = "zigbee2mqtt";', rendered)
+
+    def test_render_script_injects_zha_integration(self):
+        with mock.patch(
+            "scripts.shelly_cli.load_script_source",
+            return_value='print("ok")\n',
+        ):
+            rendered = render_script(
+                "ignored",
+                "ha.local",
+                "8123",
+                "token",
+                zigbee_integration="zha",
+            )
+
+        self.assertIn('const zigbee_integration = "zha";', rendered)
+
+    def test_rejects_unknown_zigbee_integration(self):
+        with self.assertRaisesRegex(ShellyCliError, "ZIGBEE_INTEGRATION invalida"):
+            resolve_zigbee_integration("deconz")
 
     def test_production_remote_name_defaults_to_script_stem(self):
         self.assertEqual(

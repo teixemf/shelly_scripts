@@ -65,6 +65,11 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-18 | Alvo P0 | HWD-002 | Varios waiters no mesmo check | Dois callbacks registam-se no mesmo ciclo | Responder a um unico check manual | Todos os waiters recebem o mesmo resultado uma unica vez |
 | AUTO-19 | Alvo P0 | HWD-003 | Novo waiter durante retry pendente | Um check falha, agenda retry e recebe mais um waiter | Responder apenas no retry do mesmo ciclo | O waiter tardio espera pelo retry sem abrir um fluxo novo |
 | AUTO-20 | Alvo P0 | HWD-003 | Retry pendente promovido para interativo | Um check de fundo falha e agenda retry | Fazer clique antes do retry disparar e falhar de novo | O ciclo passa a fast-fail e fecha `offline` sem nova espera de 2s |
+| ZHA-01 | Regressao ZHA | - | Endpoint do modo ZHA | `zigbee_integration=zha` | Arrancar o script | Consulta o endpoint autenticado `/api/` |
+| ZHA-02 | Regressao ZHA | - | HA online em modo ZHA | Resposta `200` com `API running.` | Concluir o check | Considera o sistema online e aplica `detached` quando necessario |
+| ZHA-03 | Regressao ZHA | - | Resposta `200` invalida | Corpo sem a confirmacao da API | Concluir o check | Nao cria um falso estado online |
+| ZHA-04 | Regressao ZHA | HWD-005 | HA indisponivel em modo ZHA | Estado inicial online | Falhar o check disparado por clique | Ativa imediatamente o fallback local |
+| ZHA-05 | Regressao ZHA | - | Token invalido em modo ZHA | Estado inicial online | Responder `401` | Considera HA offline e aplica `flip` |
 
 Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das HWD P0, porque definem o comportamento de destino e nao apenas o comportamento atual.
 
@@ -72,11 +77,11 @@ Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das 
 
 | ID | Tipo | HWD | Cenario | Procedimento | Esperado |
 | --- | --- | --- | --- | --- | --- |
-| HW-01 | Manual obrigatorio | - | Confirmar `detached` real | HA e Zigbee2MQTT online, clicar no interruptor | Nao ha corte fisico de alimentacao; HA trata a automacao |
-| HW-02 | Manual obrigatorio | HWD-005 | Confirmar `flip` real apos falha e UX do clique de transicao | Desligar HA ou Zigbee2MQTT, clicar no interruptor e registar o efeito desse clique | O Shelly entra em `flip` e a UX real do clique que provoca a transicao fica registada |
+| HW-01 | Manual obrigatorio | - | Confirmar `detached` real | Infraestrutura validada pelo modo configurado online; clicar no interruptor | Nao ha corte fisico de alimentacao; HA trata a automacao |
+| HW-02 | Manual obrigatorio | HWD-005 | Confirmar `flip` real apos falha e UX do clique de transicao | Indisponibilizar a infraestrutura validada pelo modo configurado, clicar e registar o efeito | O Shelly entra em `flip` e a UX real do clique que provoca a transicao fica registada |
 | HW-04 | Manual obrigatorio | HWD-005 | Timing de arranque Zigbee | Em offline, restaurar alimentacao da lampada e testar durante os primeiros segundos | Confirmar que o bloqueio temporario evita comportamento instavel |
 | HW-05 | Manual obrigatorio | HWD-001/HWD-002 | Dois cliques rapidos | Fazer dois cliques curtos durante uma transicao | Confirmar que o ultimo estado desejado e o aplicado |
-| HW-06 | Manual obrigatorio | - | Recuperacao para online apos fallback | Restabelecer HA/Zigbee2MQTT e observar o regresso a `detached` | O sistema retoma o comportamento online esperado |
+| HW-06 | Manual obrigatorio | - | Recuperacao para online apos fallback | Restabelecer a infraestrutura validada pelo modo configurado e observar o regresso a `detached` | O sistema retoma o comportamento online esperado |
 | HW-07A | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em online | Repetir cliques ja em online estavel | Nao observar reconfiguracoes `detached` repetitivas desnecessarias |
 | HW-07B | Manual obrigatorio | HWD-004 | Reconfiguracao estavel em offline | Repetir cliques ja em offline estavel | Nao observar reconfiguracoes `flip` repetitivas desnecessarias |
 | HW-08 | Manual obrigatorio | HWD-001/HWD-002/HWD-003 | Clique durante retry/instabilidade | Introduzir falha intermitente e clicar durante o retry | O sistema nao fica preso e prevalece o ultimo comando |

@@ -12,6 +12,7 @@ SCRIPT ?= $(SHELLY_SCRIPT_PATH)
 SHELLY_IP ?= $(SHELLY_HOST)
 NO_START_ON_BOOT ?= 0
 ASSUME_YES ?= 0
+ZIGBEE_INTEGRATION ?=
 ENV_FILE ?= .env
 REMOTE_TEST_GOALS := deploy
 
@@ -37,10 +38,10 @@ help:
 		'  SHELLY_IP=<ip>                    Define o Shelly no deploy de producao' \
 		'  NO_START_ON_BOOT=1                Nao activa o script no arranque' \
 		'  ASSUME_YES=1                      Substitui sem confirmacao' \
+		'  ZIGBEE_INTEGRATION=<integracao>    Usa zigbee2mqtt (default) ou zha' \
 		'' \
-		'Scripts disponiveis:' \
-		'  shelly_scripts/ha_watchdog.js      Home Assistant + Zigbee2MQTT' \
-		'  shelly_scripts/ha_watchdog_zha.js  Home Assistant + ZHA' \
+		'Script disponivel:' \
+		'  shelly_scripts/ha_watchdog.js      Home Assistant + Zigbee2MQTT/ZHA' \
 		'' \
 		'Variaveis no .env:' \
 		'  SHELLY_HOST, HA_DOMAIN, HA_PORT e HA_TOKEN' \
@@ -53,6 +54,7 @@ deploy:
 		--user "$${SHELLY_USER}" \
 		--password "$${SHELLY_PASSWORD}" \
 		--script-path "$(SHELLY_SCRIPT_PATH)" \
+		$(if $(strip $(ZIGBEE_INTEGRATION)),--zigbee-integration "$(ZIGBEE_INTEGRATION)",) \
 		--ha-domain "$${HA_DOMAIN}" \
 		--ha-port "$${HA_PORT}" \
 		--ha-token "$${HA_TOKEN}"
@@ -64,6 +66,7 @@ deploy-prod:
 		--user "$${SHELLY_USER}" \
 		--password "$${SHELLY_PASSWORD}" \
 		--script-path "$(SCRIPT)" \
+		$(if $(strip $(ZIGBEE_INTEGRATION)),--zigbee-integration "$(ZIGBEE_INTEGRATION)",) \
 		--ha-domain "$${HA_DOMAIN}" \
 		--ha-port "$${HA_PORT}" \
 		--ha-token "$${HA_TOKEN}" \

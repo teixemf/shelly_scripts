@@ -19,6 +19,8 @@ from typing import Any
 
 DEFAULT_SCRIPT_PATH = Path("shelly_scripts/ha_watchdog.js")
 DEFAULT_TIMEOUT = 10
+DEFAULT_ZIGBEE_INTEGRATION = "zigbee2mqtt"
+SUPPORTED_ZIGBEE_INTEGRATIONS = ("zigbee2mqtt", "zha")
 PUT_CODE_CHUNK_SIZE = 900
 REQUIRED_METHODS = (
     "Script.List",
@@ -249,6 +251,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     deploy.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
     deploy.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
     deploy.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
+    deploy.add_argument(
+        "--zigbee-integration",
+        default=os.getenv("ZIGBEE_INTEGRATION", DEFAULT_ZIGBEE_INTEGRATION),
+        help="Integracao Zigbee: zigbee2mqtt ou zha",
+    )
 
     deploy_prod = subparsers.add_parser(
         "deploy-prod",
@@ -258,6 +265,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     deploy_prod.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
     deploy_prod.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
     deploy_prod.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
+    deploy_prod.add_argument(
+        "--zigbee-integration",
+        default=os.getenv("ZIGBEE_INTEGRATION", DEFAULT_ZIGBEE_INTEGRATION),
+        help="Integracao Zigbee: zigbee2mqtt ou zha",
+    )
     deploy_prod.add_argument(
         "--no-enable-on-boot",
         action="store_false",
@@ -313,6 +325,16 @@ def resolve_required(value: str | None, env_name: str) -> str:
     return resolved
 
 
+def resolve_zigbee_integration(value: str | None) -> str:
+    resolved = normalize_optional(value) or DEFAULT_ZIGBEE_INTEGRATION
+    if resolved not in SUPPORTED_ZIGBEE_INTEGRATIONS:
+        raise ShellyCliError(
+            "ZIGBEE_INTEGRATION invalida: " + resolved +
+            ". Valores permitidos: " + ", ".join(SUPPORTED_ZIGBEE_INTEGRATIONS)
+        )
+    return resolved
+
+
 def load_script_source(script_path: Path) -> str:
     if not script_path.exists():
         raise ShellyCliError(f"Ficheiro de script nao encontrado: {script_path}")
@@ -337,14 +359,17 @@ def render_script(
     ha_port: str,
     ha_token: str,
     log_verbosity: int = 3,
+    zigbee_integration: str = DEFAULT_ZIGBEE_INTEGRATION,
 ) -> str:
     port = parse_port(ha_port)
+    integration = resolve_zigbee_integration(zigbee_integration)
     source = load_script_source(script_path)
     header = (
         "// Configuracao injectada pelo deploy assistido.\n"
         f"const ha_token = {json.dumps(ha_token)};\n"
         f"const ha_port = {port};\n"
         f"const ha_domain = {json.dumps(ha_domain)};\n\n"
+        f"const zigbee_integration = {json.dumps(integration)};\n"
         f"const log_verbosity = {log_verbosity};\n\n"
     )
     return header + source
@@ -631,6 +656,7 @@ def replace_named_script(
 def deploy(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_remote_name(script_path, args.script_name)
+    zigbee_integration = resolve_zigbee_integration(args.zigbee_integration)
     auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
         resolve_required(args.host, "SHELLY_HOST"),
@@ -646,6 +672,7 @@ def deploy(args: argparse.Namespace) -> int:
         resolve_required(args.ha_domain, "HA_DOMAIN"),
         resolve_required(args.ha_port, "HA_PORT"),
         resolve_required(args.ha_token, "HA_TOKEN"),
+        zigbee_integration=zigbee_integration,
     )
 
     script = recreate_named_script(client, remote_name)
@@ -664,6 +691,7 @@ def deploy(args: argparse.Namespace) -> int:
 def deploy_production(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_production_remote_name(script_path, args.script_name)
+    zigbee_integration = resolve_zigbee_integration(args.zigbee_integration)
     auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
         resolve_required(args.host, "SHELLY_HOST"),
@@ -679,6 +707,7 @@ def deploy_production(args: argparse.Namespace) -> int:
         resolve_required(args.ha_domain, "HA_DOMAIN"),
         resolve_required(args.ha_port, "HA_PORT"),
         resolve_required(args.ha_token, "HA_TOKEN"),
+        zigbee_integration=zigbee_integration,
     )
 
     script = replace_named_script(client, remote_name, args.yes)
