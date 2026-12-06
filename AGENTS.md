@@ -10,6 +10,18 @@ Comportamento esperado:
 - O objetivo principal é preservar controlo local funcional sem perder a experiência "smart" quando a infraestrutura está online.
 - Apenas usar linguagem portuguesa de Portugal.
 
+## Referências do agente
+
+Para padrões de implementação e exemplos, consultar primeiro a documentação
+oficial Shelly Script Gen2+ versão 1.0 e, quando for útil comparar soluções,
+o repositório oficial `ALLTERCO/shelly-script-examples`. Este repositório
+mantém também um `AGENTS.md` especializado; usar essas orientações apenas como
+referência, sem importar regras para Gen1/Gen3 que contrariem a compatibilidade
+e as proteções definidas neste projeto.
+
+- Documentação: https://shelly-api-docs.shelly.cloud/gen2/
+- Exemplos e orientações upstream: https://github.com/ALLTERCO/shelly-script-examples
+
 ## Intenção funcional importante
 
 Ao alterar este projeto, preservar estas ideias:

@@ -7,6 +7,14 @@ Este repositorio contem um script Shelly que alterna entre:
 
 O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando a infraestrutura validada pelo script fica offline.
 
+## Agente especializado Shelly
+
+O repositorio inclui instrucoes de agente em `AGENTS.md`, aplicaveis a tarefas
+de desenvolvimento neste projeto. Estao focadas em Shelly Script Gen2+, no
+runtime mJS/Espruino documentado pela Shelly e nas protecoes especificas deste
+watchdog. As referencias tecnicas usadas pelo agente apontam para a
+documentacao e para os exemplos oficiais da Shelly.
+
 ## Integrações suportadas
 
 - `ZIGBEE_INTEGRATION=zigbee2mqtt` (predefinição): valida Home Assistant e a entidade de ligação do bridge Zigbee2MQTT.
@@ -17,6 +25,17 @@ O mesmo `shelly_scripts/ha_watchdog.js` é usado nos dois modos. Para fazer depl
 ```bash
 ZIGBEE_INTEGRATION=zha make deploy
 ```
+
+## Fecho de persiana após o pôr do sol
+
+O ficheiro `shelly_scripts/fechar_persiana_apos_por_do_sol.js` fecha a persiana
+uma hora depois do pôr do sol, mas apenas quando ainda não está fechada nem a
+fechar. Configura `cover_id` caso a persiana não use a instância `0`.
+
+Antes de o activar, configura a localização, o fuso horário e a hora correta no
+Shelly. O agendamento usa a expressão local `@sunset+1h`, pelo que se adapta ao
+longo do ano e à hora de verão. O controlo deve estar no perfil `cover`; a
+calibração é recomendada para que o dispositivo reporte a posição corretamente.
 
 ## Como correr os testes
 
