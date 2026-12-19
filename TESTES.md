@@ -17,24 +17,13 @@ Esta suite passa a servir como contrato do comportamento desejado para as correc
 - `Alvo P0`: comportamento esperado apos as correcoes, mesmo que hoje algum teste ainda falhe
 - `Manual obrigatorio`: comportamento que continua a exigir validacao em Shelly fisico
 
-## Usar com VS Code Dev Containers
+## Testes locais
 
-Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto diretamente num container com Node 22, `git` e `ripgrep`.
+- `make test` executa os dois conjuntos de testes. O alvo `make test-local` também os executa.
+- `make test-js` executa os testes do watchdog com o simulador em Node.js.
+- `make test-python` executa os testes da CLI com `unittest`.
 
-Fluxo recomendado no VS Code:
-
-1. Instalar a extensao `Dev Containers`
-2. Abrir a pasta do repositorio no VS Code
-3. Executar `Dev Containers: Reopen in Container`
-4. Correr os testes dentro do container com `./scripts/test-node.sh`
-
-Se preferires nao usar o VS Code, podes correr os mesmos testes num container efemero com:
-
-```bash
-./scripts/test-in-docker.sh
-```
-
-Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORCE_COLOR=1`, para tornar mais visivel na CLI o que passou e o que falhou.
+O comando combinado `make deploy test` envia o script para o Shelly e inicia os testes assistidos. Requer acesso ao dispositivo físico.
 
 ## Matriz de testes automatizaveis
 
@@ -127,9 +116,7 @@ Regras:
 - `tests/runtime/fake_shelly_runtime.js`: simulador local de `Shelly`, `Timer`, `Date.now()` e `print()`
 - `tests/runtime/load_ha_watchdog.js`: carrega o script original num `vm` no contexto de teste
 - `tests/specs/ha_watchdog.test.js`: cenarios automatizados alinhados com a matriz acima
-- `.devcontainer/`: ambiente de desenvolvimento para abrir o repositorio num container com Node
-- `scripts/test-node.sh`: runner simples para executar os testes quando ja estas dentro do devcontainer
-- `scripts/test-in-docker.sh`: runner para executar os testes num container Node sem instalar Node no host
+- `tests/python/` contém os testes da CLI.
 - `TESTES_MANUAIS.md`: checklist para validacao em hardware Shelly real
 
 ## Limites conhecidos

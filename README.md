@@ -37,19 +37,17 @@ Shelly. O agendamento usa a expressão local `@sunset+1h`, pelo que se adapta ao
 longo do ano e à hora de verão. O controlo deve estar no perfil `cover`; a
 calibração é recomendada para que o dispositivo reporte a posição corretamente.
 
-## Como correr os testes
+## Testes no Codex Cloud e em ambiente local
 
-Para detalhes completos sobre estrategia, matriz e validacao em hardware, consulta o documento `TESTES.md`.
+Os testes usam Make, Node.js e Python 3. No Codex Cloud foram validados com Node.js 24 e Python 3.12. Na raiz do repositório, executa
 
-A forma mais simples de os correr e com:
-
-```bash
+```sh
 make test
 ```
 
-Esse alvo corre sempre a suite local: tenta primeiro usar um Node local compativel com `node --test`; se nao existir, ou se a versao for insuficiente, faz fallback automatico para Docker com Node 22
+O comando testa o watchdog no simulador e a CLI em Python. Usa apenas as bibliotecas incluídas no Node.js e no Python. Dispensa instalação de pacotes, ficheiro `.env`, acesso à rede e equipamento físico.
 
-Os runners incluidos usam o reporter `spec` com `FORCE_COLOR=1`, para que o output destaque melhor testes passados e falhados, incluindo quando corres a suite em Docker.
+Para correr cada conjunto em separado, usa `make test-js` ou `make test-python`. Consulta [TESTES.md](TESTES.md) para os cenários e limites do simulador.
 
 ## Deploy e testes assistidos em Shelly real
 
@@ -149,7 +147,3 @@ make characterize-relay-reset-window
 ```
 
 Esse alvo deve ser usado apenas com uma lampada de teste dedicada.
-
-## Dev Container
-
-Este repositorio inclui configuracao em `.devcontainer/devcontainer.json` para abrir o projeto num container com Node 22, `git` e `ripgrep`.
