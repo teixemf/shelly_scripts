@@ -140,6 +140,42 @@ test('AUTO-01B: arranque em flip com HA online reconcilia detached antes do prim
   assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
 });
 
+test('o arranque lê o modo sem RPC e evita regravar uma configuração já alinhada', () => {
+  const cases = [
+    { inMode: 'detached', mode: 'online', bridgeState: 'on' },
+    { inMode: 'flip', mode: 'offline', bridgeState: 'off' },
+  ];
+  for (const { inMode, mode, bridgeState } of cases) {
+    const runtime = createFakeRuntime({ inMode });
+    const context = loadHaWatchdog(runtime);
+
+    assert.equal(runInContext('current_mode', context), mode);
+    assert.equal(countCalls(runtime, 'Switch.GetConfig'), 0);
+    assert.equal(countCalls(runtime, 'Switch.SetConfig'), 0);
+
+    runtime.replyHttpOnce({ code: 200, body: JSON.stringify({ state: bridgeState }) });
+
+    assert.equal(runtime.getSwitchConfig().in_mode, inMode);
+    assert.equal(countCalls(runtime, 'Switch.SetConfig'), 0);
+  }
+});
+
+test('uma configuração ausente ou desconhecida mantém o modo indeterminado até à reconciliação', () => {
+  for (const switchConfigReading of [null, {}, { in_mode: 'momentary' }]) {
+    const runtime = createFakeRuntime({ inMode: 'flip', switchConfigReading });
+    const context = loadHaWatchdog(runtime);
+
+    assert.equal(runInContext('current_mode', context), 'unknown');
+    assert.equal(countCalls(runtime, 'Switch.SetConfig'), 0);
+
+    completeInitialOnlineCheck(runtime);
+
+    assert.equal(runInContext('current_mode', context), 'online');
+    assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+    assert.equal(countSetConfigMode(runtime, 'detached'), 1);
+  }
+});
+
 test('AUTO-02: clique com sistema online mantem relay ligado e modo detached', () => {
   const runtime = createFakeRuntime();
   loadHaWatchdog(runtime);
@@ -618,6 +654,30 @@ test('AUTO-15: clique durante check inicial reaproveita o mesmo resultado sem no
   assert.equal(countLogs(runtime, 'Verificacao de conectividade concluida: ONLINE'), 1);
   assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
   assert.equal(runtime.getPendingHttpCount(), 0);
+});
+
+test('um clique durante o arranque partilha a reconciliação pendente sem duplicar a escrita', () => {
+  for (const clickBeforeResponse of [true, false]) {
+    const runtime = createFakeRuntime({ inMode: 'flip', inputState: false, switchConfigDelay: 10 });
+    loadHaWatchdog(runtime);
+
+    if (clickBeforeResponse) runtime.emitInputState(true);
+    completeInitialOnlineCheck(runtime);
+    if (!clickBeforeResponse) runtime.emitInputState(true);
+
+    assert.equal(countCalls(runtime, 'HTTP.Request'), 1);
+    assert.equal(countSetConfigMode(runtime, 'detached'), 1);
+    assert.equal(countCalls(runtime, 'Switch.Set'), 0);
+
+    runtime.advanceBy(10);
+    finishCommandWindow(runtime);
+
+    assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+    assert.equal(countSetConfigMode(runtime, 'detached'), 1);
+    assert.equal(countSwitchSetOutput(runtime, true), 1);
+    assert.equal(countLogs(runtime, 'Verificacao de conectividade concluida: ONLINE'), 1);
+    assert.equal(countLogs(runtime, 'COMANDO CONCLUIDO - Sistema pronto'), 1);
+  }
 });
 
 test('AUTO-16: clique anexado a check partilhado privilegia fast-fail sem abrir segundo fluxo', () => {
