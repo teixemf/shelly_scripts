@@ -167,17 +167,19 @@ Importante:
 3. Restabelecer a infraestrutura validada pelo modo configurado.
 4. Fazer um clique que desligue a luz, ou aguardar o próximo ciclo e usar esse clique para desencadear o regresso a `online`.
 5. Confirmar que a carga não volta a ligar sozinha durante a mudança para `detached`.
+6. Já em `detached`, enviar um `light.turn_on` à lâmpada Zigbee pelo Home Assistant. Registar o resultado do comando e confirmar se a saída continua desligada.
+7. Repetir a recuperação com a saída inicialmente desligada em `flip`, de modo que o clique a ligue. Medir o intervalo entre a reposição da alimentação e a disponibilidade da lâmpada. Experimentar o primeiro comando do Home Assistant após `detached` e repetir o comando quando a lâmpada estiver disponível. Registar modelo, firmware, integração Zigbee e tempos observados, respeitando os intervalos de segurança da lâmpada.
 
 **Observar:**
 
 - Em `offline`, o Shelly deve estar em `flip` e o controlo local deve funcionar.
-- Depois de a infraestrutura voltar, a mudança para `online` pode só acontecer no próximo ciclo de verificação ou no próximo clique.
+- Depois de a infraestrutura voltar, uma verificação periódica pode confirmar a conectividade antes de o clique mudar o modo do relé.
 - Se o clique de recuperação desligar a luz, esse estado físico deve ser preservado durante a mudança para `detached`.
 - O log deve mostrar uma mensagem `✅ Conectividade validada` adequada ao modo configurado.
 - O log deve mostrar `📡 Verificacao de conectividade concluida: ONLINE`.
 - Se houver mudança de modo, o log deve mostrar `🔄 Conectividade alterada: OFFLINE -> ONLINE` e `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)`.
 
-**PASS:** o sistema regressa a `detached`, retoma o comportamento “smart” e não religa a carga sozinho.
+**PASS:** ambos os cliques de recuperação mudam o modo para `detached` e preservam a saída resultante do clique. Com alimentação, a lâmpada volta a responder ao Home Assistant quando termina o arranque Zigbee.
 
 **FAIL:** a infraestrutura volta, mas o Shelly permanece preso em `flip`, ou o clique que desencadeia a recuperação desliga e volta a ligar a carga no mesmo ciclo.
 

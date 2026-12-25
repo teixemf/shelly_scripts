@@ -12,6 +12,8 @@ Nas mudanças de modo provocadas por cliques, um temporizador relativo protege c
 No primeiro clique que ativa `flip`, lê a saída do relé diretamente no Shelly.
 Se a leitura não devolver um estado booleano, ativa o controlo local e mantém o estado da saída nesse clique.
 
+Ao regressar a `detached` por clique, o watchdog preserva a saída do relé. Se esse clique cortar a alimentação, a lâmpada fica inacessível a comandos Zigbee até voltar a ser alimentada. [Avaliação da recuperação](TESTES.md#alimentação-da-lâmpada-ao-regressar-a-detached)
+
 No arranque, o watchdog lê o modo do relé diretamente no Shelly. Grava a configuração se o modo for desconhecido ou estiver desalinhado com a primeira verificação de conectividade.
 Os cliques recebidos nesse intervalo partilham a verificação e aguardam a conclusão do arranque.
 
