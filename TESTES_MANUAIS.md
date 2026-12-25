@@ -260,6 +260,15 @@ Importante:
 
 **FAIL:** aparece retry, o sistema fica bloqueado, ou o último clique deixa de prevalecer.
 
+### MAN-09 — Validação TLS e latência do primeiro clique
+
+1. Num Shelly Plus 1 de teste, confirmar a ligação a um endpoint HTTPS com certificado válido para o nome configurado. Repetir com a CA integrada e com `user_ca.pem`, nos modos `zha` e `zigbee2mqtt`, e confirmar `detached` depois da verificação.
+2. Partir de `detached`. Em ensaios separados, apresentar um certificado expirado, emitido por uma CA não confiável ou emitido para outro nome. Clicar para forçar uma verificação e confirmar que o primeiro clique actua sobre a saída e que o Shelly passa para `flip`. Voltar à configuração válida e confirmar a recuperação para `detached`.
+3. Com credenciais fictícias e endpoints de teste, devolver redireccionamentos para HTTP e para outro servidor HTTPS. Confirmar no destino que o Shelly não envia o cabeçalho `Authorization` e no dispositivo que um redireccionamento da verificação não confirma conectividade. Registar o comportamento do firmware antes de aprovar a activação do HTTPS.
+4. Medir a latência do pedido com HTTP e HTTPS, incluindo a primeira ligação, e o intervalo do primeiro clique até à mudança da saída quando a validação TLS falha. Registar modelo, firmware, número de repetições, mediana, máximo e cliques perdidos ou duplicados. Respeitar os intervalos de segurança da lâmpada e omitir credenciais dos registos.
+
+**PASS:** ambas as CAs funcionam nas configurações válidas, os certificados inválidos são rejeitados, os destinos dos redireccionamentos não recebem o token e o primeiro clique em falha mantém o controlo local.
+
 ## Registo sugerido por teste
 
 - Resultado: `PASS` / `FAIL`

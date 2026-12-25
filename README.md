@@ -71,6 +71,8 @@ Variaveis esperadas no ambiente:
 - `HA_DOMAIN`
 - `HA_PORT`
 - `HA_TOKEN`
+- `HA_SCHEME` (`http` por omissão; `https` para activar TLS entre o Shelly e o Home Assistant)
+- `HA_TLS_CA` (`builtin` por omissão; `user_ca.pem` para usar a CA privada instalada no Shelly)
 - `ZIGBEE_INTEGRATION` (`zigbee2mqtt` por predefinição; usar `zha` para ZHA)
 
 Tambem podes guardar estas variaveis num ficheiro `.env` na raiz do repositorio, ou noutro caminho via `ENV_FILE=/caminho/ficheiro.env`.
@@ -106,6 +108,20 @@ ENV_FILE=.env.shelly make deploy test
 ```
 
 O fluxo normal de `make deploy test` nao faz sequencias automaticas de cortes repetidos no relay, para reduzir o risco de factory reset da lampada Zigbee.
+
+### HTTPS para o Home Assistant
+
+Para um servidor com certificado emitido por uma CA da lista integrada no Shelly, define no `.env`:
+
+```dotenv
+HA_SCHEME=https
+HA_DOMAIN=ha.exemplo.net
+HA_PORT=443
+```
+
+Usa o nome que consta no certificado e a porta HTTPS efectiva do Home Assistant ou do proxy inverso. O endpoint da API deve responder directamente por HTTPS, sem redireccionamentos. Para uma CA privada, instala no Shelly o certificado PEM da CA com [`Shelly.PutUserCA`](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Shelly/#shellyputuserca) e acrescenta `HA_TLS_CA=user_ca.pem`.
+
+Os comandos `deploy` e `deploy-prod` de `scripts/shelly_cli.py` também aceitam `--ha-scheme` e `--ha-tls-ca`, que prevalecem sobre o `.env`. Se a verificação TLS falhar, o watchdog trata o Home Assistant como indisponível e aplica o controlo local conforme o fluxo de fallback. As novas tentativas usam o mesmo URL HTTPS. Consulta o [cenário MAN-09](TESTES_MANUAIS.md#man-09--validação-tls-e-latência-do-primeiro-clique) para validar a configuração no Shelly.
 
 ## Deploy de producao
 

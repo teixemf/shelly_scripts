@@ -6,6 +6,8 @@
 // const ha_token = "colocar_token_aqui";
 // const ha_port = 8123;
 // const ha_domain = "homeassistant.local";
+// const ha_scheme = "http"; // opcional: "http" ou "https"
+// const ha_tls_ca = "builtin"; // opcional em HTTPS: "builtin" ou "user_ca.pem"
 // const zigbee_integration = "zigbee2mqtt"; // "zigbee2mqtt" ou "zha"
 // const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
 
@@ -49,7 +51,12 @@ const MODE_ONLINE = "online";
 const MODE_OFFLINE = "offline";
 const ZIGBEE_INTEGRATION_ZHA = "zha";
 const uses_zha = zigbee_integration === ZIGBEE_INTEGRATION_ZHA;
-const ha_url = "http://" + ha_domain + ":" + ha_port +
+const ha_request_scheme = typeof ha_scheme === "undefined" ? "http" : ha_scheme;
+const ha_request_tls_ca = typeof ha_tls_ca === "undefined" ? "builtin" : ha_tls_ca;
+const ha_uses_https = ha_request_scheme === "https";
+const ha_transport_valid = (ha_request_scheme === "http" || ha_uses_https) &&
+   (ha_request_tls_ca === "builtin" || (ha_uses_https && ha_request_tls_ca === "user_ca.pem"));
+const ha_url = ha_request_scheme + "://" + ha_domain + ":" + ha_port +
    (uses_zha ? "/api/" : "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state");
 let online_status = 0;
 const http_timeout = 1;
@@ -113,14 +120,23 @@ function startOnlineCheckRequest() {
    check_in_flight = true;
    ensureCheckContext();
 
-   Shelly.call("HTTP.Request", {
+   if (!ha_transport_valid) {
+      processHttpResponse(null, 0);
+      return;
+   }
+
+   const request = {
       method: "GET",
       url: ha_url,
       timeout: http_timeout,
       headers: {
          "Authorization": "Bearer " + ha_token
       }
-   }, processHttpResponse);
+   };
+   if (ha_uses_https) {
+      request.ssl_ca = ha_request_tls_ca === "builtin" ? null : "user_ca.pem";
+   }
+   Shelly.call("HTTP.Request", request, processHttpResponse);
 }
 
 function processHttpResponse(result, error_code, error) {
@@ -128,7 +144,11 @@ function processHttpResponse(result, error_code, error) {
    const check_context = ensureCheckContext();
    let should_retry = false;
    
-   if (error_code !== 0) {
+   if (!ha_transport_valid) {
+      online_status = 0;
+      logMessage(LOG_ERROR, "❌ Configuração de protocolo ou CA do Home Assistant inválida");
+
+   } else if (error_code !== 0) {
       online_status = 0;
       should_retry = true;
       logMessage(LOG_ERROR, "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: " + error_code + ")");

@@ -33,6 +33,19 @@ test('ZHA-01: verifica o endpoint autenticado base da API do Home Assistant', ()
   assert.equal(request.params.headers.Authorization, 'Bearer test-token');
 });
 
+test('ZHA aceita HTTPS com a CA privada configurada no Shelly', () => {
+  const runtime = createFakeRuntime({ inMode: 'flip' });
+  loadZhaWatchdog(runtime, { ha_scheme: 'https', ha_tls_ca: 'user_ca.pem' });
+
+  const request = getCalls(runtime, 'HTTP.Request')[0];
+  assert.equal(request.params.url, 'https://ha.local:8123/api/');
+  assert.equal(request.params.ssl_ca, 'user_ca.pem');
+  assert.equal(request.params.headers.Authorization, 'Bearer test-token');
+
+  runtime.replyHttpOnce({ code: 200, body: '{"message":"API running."}' });
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+});
+
 test('ZHA-02: resposta da API confirma Home Assistant online', () => {
   const runtime = createFakeRuntime({ inMode: 'flip' });
   loadZhaWatchdog(runtime);

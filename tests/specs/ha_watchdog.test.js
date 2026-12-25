@@ -55,10 +55,62 @@ test('AUTO-01: arranque faz check HTTP inicial e agenda timer recorrente base', 
   loadHaWatchdog(runtime);
 
   assert.equal(countCalls(runtime, 'HTTP.Request'), 1);
+  const request = getCalls(runtime, 'HTTP.Request')[0].params;
+  assert.equal(request.url, 'http://ha.local:8123/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state');
+  assert.equal(Object.hasOwn(request, 'ssl_ca'), false);
   assert.equal(runtime.getPendingHttpCount(), 1);
   assert.deepEqual(runtime.getTimersSnapshot(), [
     { id: 1, time: 30000, ms: 30000, repeat: true },
   ]);
+});
+
+test('HTTPS com CA integrada valida Zigbee2MQTT e mantém o controlo local após falha TLS', () => {
+  const runtime = createFakeRuntime({ inMode: 'flip', inputState: true });
+  loadHaWatchdog(runtime, { ha_scheme: 'https', ha_port: 443 });
+
+  completeInitialOnlineCheck(runtime);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+
+  runtime.emitInputState(false);
+  runtime.replyHttpOnce({}, -1, 'Falha de validação do certificado');
+
+  assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+  assert.equal(runtime.getSwitchOutput(), false);
+  assert.equal(runtime.getPendingHttpCount(), 0);
+  const requests = getCalls(runtime, 'HTTP.Request');
+  assert.equal(requests.length, 2);
+  for (const { params } of requests) {
+    assert.equal(params.url, 'https://ha.local:443/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state');
+    assert.equal(params.ssl_ca, null);
+    assert.equal(params.timeout, 1);
+    assert.equal(params.headers.Authorization, 'Bearer test-token');
+  }
+});
+
+test('HTTPS mantém o protocolo ao repetir uma verificação de fundo após uma falha TLS', () => {
+  const runtime = createFakeRuntime();
+  loadHaWatchdog(runtime, { ha_scheme: 'https' });
+
+  runtime.replyHttpOnce({}, -1, 'Falha de validação do certificado');
+  runtime.advanceBy(2000);
+  runtime.replyHttpOnce({}, -1, 'Falha de validação do certificado');
+
+  const requests = getCalls(runtime, 'HTTP.Request');
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].params.url, 'https://ha.local:8123/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state');
+  assert.equal(requests[1].params.url, requests[0].params.url);
+  assert.equal(requests[1].params.ssl_ca, null);
+  assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+});
+
+test('configuração manual inválida não envia o token e mantém o controlo local', () => {
+  for (const config of [{ ha_scheme: 'invalid' }, { ha_scheme: 'https', ha_tls_ca: '*' }]) {
+    const runtime = createFakeRuntime();
+    loadHaWatchdog(runtime, config);
+
+    assert.equal(countCalls(runtime, 'HTTP.Request'), 0);
+    assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+  }
 });
 
 test('AUTO-01B: arranque em flip com HA online reconcilia detached antes do primeiro clique', () => {

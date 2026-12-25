@@ -45,6 +45,7 @@ help:
 		'' \
 		'Variaveis no .env:' \
 		'  SHELLY_HOST, HA_DOMAIN, HA_PORT e HA_TOKEN' \
+		'  HA_SCHEME (http por omissão) e HA_TLS_CA (builtin por omissão em HTTPS)' \
 		'  SHELLY_USER e SHELLY_PASSWORD sao opcionais'
 
 deploy:
