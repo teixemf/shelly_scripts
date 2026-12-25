@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { runInContext } = require('node:vm');
 
 const { createFakeRuntime } = require('../runtime/fake_shelly_runtime');
 const { loadHaWatchdog } = require('../runtime/load_ha_watchdog');
@@ -287,6 +288,53 @@ test('AUTO-04: estado duplicado e ignorado sem novo processamento', () => {
 
   assert.equal(httpAfterSecond, httpAfterFirst);
   assert.ok(runtime.logs.some((line) => line.includes('IGNORADO - Estado duplicado')));
+});
+
+const invalidInputEvents = [
+  { component: 'input:0' },
+  { component: 'input:0', info: null },
+  { component: 'input:0', info: {} },
+  { component: 'input:0', info: { state: null } },
+  { component: 'input:0', info: { state: 0 } },
+  { component: 'input:0', info: { state: 'false' } },
+  { component: 'input:0', info: { state: {} } },
+];
+
+test('eventos de input sem estado booleano são ignorados entre comandos', () => {
+  const runtime = createFakeRuntime();
+  const context = loadHaWatchdog(runtime);
+  completeInitialOnlineCheck(runtime);
+  completeOnlineCommand(runtime, true);
+  finishCommandWindow(runtime);
+
+  const requestsBefore = countCalls(runtime, 'HTTP.Request');
+  for (const event of invalidInputEvents) {
+    runtime.emitEvent(event);
+    assert.equal(countCalls(runtime, 'HTTP.Request'), requestsBefore);
+    assert.equal(runInContext('pending_state', context), null);
+    assert.equal(runInContext('last_processed_state', context), true);
+  }
+});
+
+test('eventos de input inválidos não substituem um clique booleano em espera', () => {
+  const runtime = createFakeRuntime();
+  const context = loadHaWatchdog(runtime);
+  completeInitialOnlineCheck(runtime);
+  completeOnlineCommand(runtime, true);
+  runtime.emitInputState(false);
+
+  const requestsBefore = countCalls(runtime, 'HTTP.Request');
+  for (const event of invalidInputEvents) {
+    runtime.emitEvent(event);
+    assert.equal(countCalls(runtime, 'HTTP.Request'), requestsBefore);
+    assert.equal(runInContext('pending_state', context), false);
+    assert.equal(runInContext('last_processed_state', context), true);
+  }
+
+  finishCommandWindow(runtime);
+  assert.equal(countCalls(runtime, 'HTTP.Request'), requestsBefore + 1);
+  runtime.replyHttpOnce();
+  assert.equal(runInContext('last_processed_state', context), false);
 });
 
 test('AUTO-05: durante is_processing varios cliques guardam apenas o ultimo pending_state', () => {

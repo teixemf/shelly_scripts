@@ -552,7 +552,10 @@ function processCommand(state) {
 
 Shelly.addEventHandler(function(e) {
    if (e.component === "input:0") {
-      
+      if (!e.info || typeof e.info.state !== "boolean") {
+         return;
+      }
+
       const current_state = e.info.state;
       const now = Date.now();
 

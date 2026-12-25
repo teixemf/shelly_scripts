@@ -7,6 +7,8 @@ Este repositorio contem um script Shelly que alterna entre:
 
 O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando a infraestrutura validada pelo script fica offline.
 
+O watchdog só trata eventos de `input:0` com `state` booleano como acções do interruptor.
+
 ## Agente especializado Shelly
 
 O repositorio inclui instrucoes de agente em `AGENTS.md`, aplicaveis a tarefas

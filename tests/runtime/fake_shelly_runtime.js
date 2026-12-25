@@ -151,6 +151,10 @@ function createFakeRuntime(options = {}) {
     nowMs = target;
   }
 
+  function emitEvent(event) {
+    for (const handler of eventHandlers) handler(event);
+  }
+
   function emitInputState(state) {
     const nextInputState = !!state;
 
@@ -160,11 +164,10 @@ function createFakeRuntime(options = {}) {
 
     inputState = nextInputState;
 
-    const event = {
+    emitEvent({
       component: 'input:0',
       info: { state: inputState },
-    };
-    for (const h of eventHandlers) h(event);
+    });
   }
 
   function replyHttpOnce({ code = 200, body = '{"state":"on"}' } = {}, errorCode = 0, error = null) {
@@ -200,6 +203,7 @@ function createFakeRuntime(options = {}) {
     logs,
     shellyCalls,
     pendingHttp,
+    emitEvent,
     emitInputState,
     replyHttpOnce,
     advanceBy,
