@@ -754,6 +754,57 @@ test('AUTO-17B: clique OFF que devolve conectividade nao religa a carga ao volta
   );
 });
 
+test('acertos da hora não alteram a proteção de duplicados antes, aos e após os 250 ms', () => {
+  for (const clockAdjustment of [3600000, -3600000]) {
+    const runtime = createFakeRuntime({ inMode: 'flip', inputState: false });
+    const context = loadHaWatchdog(runtime);
+    runtime.replyHttpOnce({ code: 200, body: '{"state":"off"}' });
+    completeOnlineCommand(runtime, true);
+    assert.equal(runtime.getSwitchConfig().in_mode, 'detached');
+
+    runtime.advanceBy(100);
+    runtime.adjustWallClock(clockAdjustment);
+    runtime.advanceBy(149);
+    runtime.emitInputState(true);
+    assert.equal(runInContext('pending_state', context), null);
+    assert.equal(countLogs(runtime, 'edge de transicao ja tratado'), 1);
+
+    runtime.advanceBy(1);
+    runtime.emitInputState(true);
+    assert.equal(runInContext('pending_state', context), null);
+    assert.equal(countLogs(runtime, 'edge de transicao ja tratado'), 2);
+
+    runtime.advanceBy(1);
+    runtime.emitInputState(true);
+    assert.equal(runInContext('pending_state', context), true);
+    assert.equal(countLogs(runtime, 'edge de transicao ja tratado'), 2);
+
+    finishCommandWindow(runtime);
+    assert.equal(countCalls(runtime, 'HTTP.Request'), 2);
+  }
+});
+
+test('rearmar a proteção substitui o temporizador e respeita o limite de cinco', () => {
+  const runtime = createFakeRuntime();
+  const context = loadHaWatchdog(runtime);
+  completeInitialOnlineCheck(runtime);
+  enterOfflineMode(runtime);
+  context.do_online_check();
+  runtime.replyHttpOnce({ code: 500, body: '{}' });
+  assert.equal(runtime.getTimersSnapshot().length, 5);
+
+  runtime.advanceBy(100);
+  context.armModeChangeGuard(true);
+  assert.equal(runtime.getTimersSnapshot().length, 5);
+
+  runtime.advanceBy(151);
+  assert.equal(runInContext('guarded_input_state', context), true);
+
+  runtime.advanceBy(100);
+  assert.equal(runInContext('guarded_input_state', context), null);
+  assert.equal(runtime.getTimersSnapshot().length, 4);
+});
+
 test('AUTO-18: varios callbacks no mesmo check manual recebem o mesmo resultado', () => {
   const runtime = createFakeRuntime();
   const context = loadHaWatchdog(runtime);

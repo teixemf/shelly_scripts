@@ -3,6 +3,7 @@
 function createFakeRuntime(options = {}) {
   const nowStart = options.nowStart ?? 0;
   let nowMs = nowStart;
+  let wallClockOffsetMs = 0;
   let switchOutput = options.switchOutput ?? true;
   let inputState = options.inputState ?? true;
   const switchConfig = {
@@ -215,7 +216,7 @@ function createFakeRuntime(options = {}) {
       Shelly,
       Timer,
       print,
-      Date: { now: () => nowMs },
+      Date: { now: () => nowMs + wallClockOffsetMs },
     },
     logs,
     shellyCalls,
@@ -224,6 +225,9 @@ function createFakeRuntime(options = {}) {
     emitInputState,
     replyHttpOnce,
     advanceBy,
+    adjustWallClock(ms) {
+      wallClockOffsetMs += ms;
+    },
     getPendingHttpCount,
     getTimersSnapshot,
     getSwitchOutput: () => switchOutput,

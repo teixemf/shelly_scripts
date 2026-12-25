@@ -76,7 +76,7 @@ let online_check_waiters = [];
 let retry_timer = null;
 let current_check_context = null;
 let guarded_input_state = null;
-let guarded_input_until = 0;
+let guarded_input_timer = null;
 let startup_sync_pending = true;
 
 function logMessage(level, message) {
@@ -281,8 +281,16 @@ function updateTimer() {
 }
 
 function armModeChangeGuard(state) {
+   if (guarded_input_timer !== null) {
+      Timer.clear(guarded_input_timer);
+   }
+
    guarded_input_state = state;
-   guarded_input_until = Date.now() + mode_change_guard_time;
+   // O limite de 250 ms é inclusivo. A proteção termina no milissegundo seguinte.
+   guarded_input_timer = Timer.set(mode_change_guard_time + 1, false, function() {
+      guarded_input_state = null;
+      guarded_input_timer = null;
+   });
 }
 
 function beginOfflineSafetyWindow() {
@@ -550,16 +558,8 @@ Shelly.addEventHandler(function(e) {
       }
 
       const current_state = e.info.state;
-      const now = Date.now();
 
-      if (guarded_input_until !== 0 && now > guarded_input_until) {
-         guarded_input_state = null;
-         guarded_input_until = 0;
-      }
-      
-      if (guarded_input_state !== null &&
-          current_state === guarded_input_state &&
-          now <= guarded_input_until) {
+      if (current_state === guarded_input_state) {
          logMessage(LOG_DEBUG, "🛡️  IGNORADO - edge de transicao ja tratado");
          return;
       }
