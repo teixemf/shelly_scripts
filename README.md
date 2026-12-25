@@ -7,6 +7,16 @@ Este repositorio contem um script Shelly que alterna entre:
 
 O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando a infraestrutura validada pelo script fica offline.
 
+O watchdog só trata eventos de `input:0` com `state` booleano como acções do interruptor.
+Nas mudanças de modo provocadas por cliques, um temporizador relativo protege contra eventos duplicados até aos 250 ms, mesmo que a hora do Shelly seja acertada.
+No primeiro clique que ativa `flip`, lê a saída do relé diretamente no Shelly.
+Se a leitura não devolver um estado booleano, ativa o controlo local e mantém o estado da saída nesse clique.
+
+Ao regressar a `detached` por clique, o watchdog preserva a saída do relé. Se esse clique cortar a alimentação, a lâmpada fica inacessível a comandos Zigbee até voltar a ser alimentada. [Avaliação da recuperação](TESTES.md#alimentação-da-lâmpada-ao-regressar-a-detached)
+
+No arranque, o watchdog lê o modo do relé diretamente no Shelly. Grava a configuração se o modo for desconhecido ou estiver desalinhado com a primeira verificação de conectividade.
+Os cliques recebidos nesse intervalo partilham a verificação e aguardam a conclusão do arranque.
+
 ## Agente especializado Shelly
 
 O repositorio inclui instrucoes de agente em `AGENTS.md`, aplicaveis a tarefas
@@ -71,6 +81,8 @@ Variaveis esperadas no ambiente:
 - `HA_DOMAIN`
 - `HA_PORT`
 - `HA_TOKEN`
+- `HA_SCHEME` (`http` por omissão; `https` para activar TLS entre o Shelly e o Home Assistant)
+- `HA_TLS_CA` (`builtin` por omissão; `user_ca.pem` para usar a CA privada instalada no Shelly)
 - `ZIGBEE_INTEGRATION` (`zigbee2mqtt` por predefinição; usar `zha` para ZHA)
 
 Tambem podes guardar estas variaveis num ficheiro `.env` na raiz do repositorio, ou noutro caminho via `ENV_FILE=/caminho/ficheiro.env`.
@@ -106,6 +118,20 @@ ENV_FILE=.env.shelly make deploy test
 ```
 
 O fluxo normal de `make deploy test` nao faz sequencias automaticas de cortes repetidos no relay, para reduzir o risco de factory reset da lampada Zigbee.
+
+### HTTPS para o Home Assistant
+
+Para um servidor com certificado emitido por uma CA da lista integrada no Shelly, define no `.env`:
+
+```dotenv
+HA_SCHEME=https
+HA_DOMAIN=ha.exemplo.net
+HA_PORT=443
+```
+
+Usa o nome que consta no certificado e a porta HTTPS efectiva do Home Assistant ou do proxy inverso. O endpoint da API deve responder directamente por HTTPS, sem redireccionamentos. Para uma CA privada, instala no Shelly o certificado PEM da CA com [`Shelly.PutUserCA`](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Shelly/#shellyputuserca) e acrescenta `HA_TLS_CA=user_ca.pem`.
+
+Os comandos `deploy` e `deploy-prod` de `scripts/shelly_cli.py` também aceitam `--ha-scheme` e `--ha-tls-ca`, que prevalecem sobre o `.env`. Se a verificação TLS falhar, o watchdog trata o Home Assistant como indisponível e aplica o controlo local conforme o fluxo de fallback. As novas tentativas usam o mesmo URL HTTPS. Consulta o [cenário MAN-09](TESTES_MANUAIS.md#man-09--validação-tls-e-latência-do-primeiro-clique) para validar a configuração no Shelly.
 
 ## Deploy de producao
 

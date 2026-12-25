@@ -1,7 +1,10 @@
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 from scripts.shelly_cli import (
@@ -10,10 +13,13 @@ from scripts.shelly_cli import (
     ShellyRpcClient,
     build_assisted_cases,
     configure_and_start_script,
+    deploy,
+    deploy_production,
     derive_production_remote_name,
     encode_rpc_query_params,
     fetch_eval_snapshot,
     normalize_case_answer,
+    parse_args,
     render_script,
     replace_named_script,
     resolve_zigbee_integration,
@@ -192,6 +198,7 @@ class ShellyCliTests(unittest.TestCase):
         self.assertIn('print("🚀 ação útil")', rendered)
         self.assertIn("// FUNÇÃO", rendered)
         self.assertIn('const zigbee_integration = "zigbee2mqtt";', rendered)
+        self.assertIn('const ha_scheme = "http";', rendered)
 
     def test_render_script_injects_zha_integration(self):
         with mock.patch(
@@ -207,6 +214,54 @@ class ShellyCliTests(unittest.TestCase):
             )
 
         self.assertIn('const zigbee_integration = "zha";', rendered)
+
+    def test_https_config_from_env_and_options_reaches_both_uploads(self):
+        with TemporaryDirectory() as directory:
+            env_file = Path(directory) / ".env"
+            env_file.write_text(
+                "SHELLY_HOST=shelly.local\nHA_DOMAIN=ha.local\nHA_PORT=443\n"
+                "HA_TOKEN=token-de-teste\nHA_SCHEME=https\nHA_TLS_CA=user_ca.pem\n",
+                encoding="utf-8",
+            )
+            cases = [
+                ("deploy", deploy, [], 'const ha_tls_ca = "user_ca.pem";'),
+                ("deploy-prod", deploy_production, ["--ha-tls-ca", "builtin"], 'const ha_tls_ca = "builtin";'),
+            ]
+            for command, run, options, expected_ca in cases:
+                with self.subTest(command=command), mock.patch.dict(os.environ, {}, clear=True):
+                    args = parse_args([command, "--env-file", str(env_file), *options])
+                    with (
+                        mock.patch("scripts.shelly_cli.ShellyRpcClient"),
+                        mock.patch("scripts.shelly_cli.get_device_snapshot"),
+                        mock.patch("scripts.shelly_cli.print_device_banner"),
+                        mock.patch("scripts.shelly_cli.recreate_named_script", return_value={"id": 4}),
+                        mock.patch("scripts.shelly_cli.replace_named_script", return_value={"id": 4}),
+                        mock.patch("scripts.shelly_cli.upload_script_code") as upload,
+                        mock.patch("scripts.shelly_cli.configure_and_start_script"),
+                        redirect_stdout(io.StringIO()),
+                    ):
+                        self.assertEqual(run(args), 0)
+                    rendered = upload.call_args.args[2]
+                    self.assertIn('const ha_scheme = "https";', rendered)
+                    self.assertIn(expected_ca, rendered)
+                    self.assertIn("const ha_port = 443;", rendered)
+
+    def test_invalid_transport_config_is_rejected_before_contacting_the_shelly(self):
+        required_options = ["--ha-domain", "ha.local", "--ha-port", "443", "--ha-token", "token-de-teste"]
+        cases = [
+            (["--ha-scheme", "ftp"], "HA_SCHEME inválido"),
+            (["--ha-scheme", "https", "--ha-tls-ca", "*"], "HA_TLS_CA inválida"),
+            (["--ha-scheme", "http", "--ha-tls-ca", "user_ca.pem"], "requer HA_SCHEME=https"),
+        ]
+        with mock.patch.dict(os.environ, {}, clear=True):
+            for command, run in [("deploy", deploy), ("deploy-prod", deploy_production)]:
+                for options, message in cases:
+                    with self.subTest(command=command, options=options):
+                        args = parse_args([command, "--env-file", "", *required_options, *options])
+                        with mock.patch("scripts.shelly_cli.ShellyRpcClient") as client:
+                            with self.assertRaisesRegex(ShellyCliError, message):
+                                run(args)
+                            client.assert_not_called()
 
     def test_rejects_unknown_zigbee_integration(self):
         with self.assertRaisesRegex(ShellyCliError, "ZIGBEE_INTEGRATION invalida"):

@@ -6,6 +6,8 @@
 // const ha_token = "colocar_token_aqui";
 // const ha_port = 8123;
 // const ha_domain = "homeassistant.local";
+// const ha_scheme = "http"; // opcional: "http" ou "https"
+// const ha_tls_ca = "builtin"; // opcional em HTTPS: "builtin" ou "user_ca.pem"
 // const zigbee_integration = "zigbee2mqtt"; // "zigbee2mqtt" ou "zha"
 // const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
 
@@ -49,7 +51,12 @@ const MODE_ONLINE = "online";
 const MODE_OFFLINE = "offline";
 const ZIGBEE_INTEGRATION_ZHA = "zha";
 const uses_zha = zigbee_integration === ZIGBEE_INTEGRATION_ZHA;
-const ha_url = "http://" + ha_domain + ":" + ha_port +
+const ha_request_scheme = typeof ha_scheme === "undefined" ? "http" : ha_scheme;
+const ha_request_tls_ca = typeof ha_tls_ca === "undefined" ? "builtin" : ha_tls_ca;
+const ha_uses_https = ha_request_scheme === "https";
+const ha_transport_valid = (ha_request_scheme === "http" || ha_uses_https) &&
+   (ha_request_tls_ca === "builtin" || (ha_uses_https && ha_request_tls_ca === "user_ca.pem"));
+const ha_url = ha_request_scheme + "://" + ha_domain + ":" + ha_port +
    (uses_zha ? "/api/" : "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state");
 let online_status = 0;
 const http_timeout = 1;
@@ -69,10 +76,8 @@ let online_check_waiters = [];
 let retry_timer = null;
 let current_check_context = null;
 let guarded_input_state = null;
-let guarded_input_until = 0;
+let guarded_input_timer = null;
 let startup_sync_pending = true;
-let startup_mode_probe_pending = true;
-let startup_connectivity_probe_pending = true;
 
 function logMessage(level, message) {
    if (level > log_verbosity) {
@@ -113,14 +118,23 @@ function startOnlineCheckRequest() {
    check_in_flight = true;
    ensureCheckContext();
 
-   Shelly.call("HTTP.Request", {
+   if (!ha_transport_valid) {
+      processHttpResponse(null, 0);
+      return;
+   }
+
+   const request = {
       method: "GET",
       url: ha_url,
       timeout: http_timeout,
       headers: {
          "Authorization": "Bearer " + ha_token
       }
-   }, processHttpResponse);
+   };
+   if (ha_uses_https) {
+      request.ssl_ca = ha_request_tls_ca === "builtin" ? null : "user_ca.pem";
+   }
+   Shelly.call("HTTP.Request", request, processHttpResponse);
 }
 
 function processHttpResponse(result, error_code, error) {
@@ -128,7 +142,11 @@ function processHttpResponse(result, error_code, error) {
    const check_context = ensureCheckContext();
    let should_retry = false;
    
-   if (error_code !== 0) {
+   if (!ha_transport_valid) {
+      online_status = 0;
+      logMessage(LOG_ERROR, "❌ Configuração de protocolo ou CA do Home Assistant inválida");
+
+   } else if (error_code !== 0) {
       online_status = 0;
       should_retry = true;
       logMessage(LOG_ERROR, "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: " + error_code + ")");
@@ -183,11 +201,6 @@ function processHttpResponse(result, error_code, error) {
       return;
    }
    
-   check_in_flight = false;
-   retry_timer = null;
-   current_check_context = null;
-   startup_connectivity_probe_pending = false;
-   
    if (old_status !== online_status) {
       logMessage(LOG_INFO, "🔄 Conectividade alterada: " +
                  describeConnectivityStatus(old_status) + " -> " +
@@ -195,7 +208,19 @@ function processHttpResponse(result, error_code, error) {
       updateTimer();
    }
 
-   reconcileStartupModeIfNeeded();
+   if (startup_sync_pending) {
+      startup_sync_pending = false;
+      reconcileStartupMode(finishOnlineCheck);
+      return;
+   }
+
+   finishOnlineCheck();
+}
+
+function finishOnlineCheck() {
+   check_in_flight = false;
+   retry_timer = null;
+   current_check_context = null;
 
    if (online_check_waiters.length > 0) {
       const waiters = online_check_waiters;
@@ -256,8 +281,16 @@ function updateTimer() {
 }
 
 function armModeChangeGuard(state) {
+   if (guarded_input_timer !== null) {
+      Timer.clear(guarded_input_timer);
+   }
+
    guarded_input_state = state;
-   guarded_input_until = Date.now() + mode_change_guard_time;
+   // O limite de 250 ms é inclusivo. A proteção termina no milissegundo seguinte.
+   guarded_input_timer = Timer.set(mode_change_guard_time + 1, false, function() {
+      guarded_input_state = null;
+      guarded_input_timer = null;
+   });
 }
 
 function beginOfflineSafetyWindow() {
@@ -272,16 +305,14 @@ function beginOfflineSafetyWindow() {
    });
 }
 
-function getSwitchOutput(callback) {
-   Shelly.call("Switch.GetStatus", {'id': 0}, function(result, error_code, error) {
-      if (error_code !== 0 || !result || typeof result.output === "undefined") {
-         logMessage(LOG_INFO, "⚠️  Nao foi possivel ler o estado atual da carga");
-         callback(null);
-         return;
-      }
+function getSwitchOutput() {
+   const status = Shelly.getComponentStatus("switch", 0);
+   if (!status || typeof status.output !== "boolean") {
+      logMessage(LOG_INFO, "⚠️  Nao foi possivel ler o estado atual da carga");
+      return null;
+   }
 
-      callback(!!result.output);
-   });
+   return status.output;
 }
 
 function logRpcFailure(method, error_code, error_message) {
@@ -289,27 +320,23 @@ function logRpcFailure(method, error_code, error_message) {
               error_code + (error_message ? " (" + error_message + ")" : ""));
 }
 
-function detectCurrentModeFromConfig(callback) {
-   Shelly.call("Switch.GetConfig", {'id': 0}, function(result, error_code, error_message) {
-      if (error_code !== 0 || !result || !result.in_mode) {
-         logMessage(LOG_INFO, "⚠️  Arranque: sem leitura valida de Switch.GetConfig, mantenho reconciliacao por escrita");
-         callback(MODE_UNKNOWN);
-         return;
-      }
+function detectCurrentModeFromConfig() {
+   const config = Shelly.getComponentConfig("switch", 0);
+   if (!config || !config.in_mode) {
+      logMessage(LOG_INFO, "⚠️  Arranque: não foi possível ler o modo do relé");
+      return MODE_UNKNOWN;
+   }
 
-      if (result.in_mode === "detached") {
-         callback(MODE_ONLINE);
-         return;
-      }
+   if (config.in_mode === "detached") {
+      return MODE_ONLINE;
+   }
 
-      if (result.in_mode === "flip") {
-         callback(MODE_OFFLINE);
-         return;
-      }
+   if (config.in_mode === "flip") {
+      return MODE_OFFLINE;
+   }
 
-      logMessage(LOG_INFO, "⚠️  Arranque: in_mode atual nao reconhecido (" + result.in_mode + ")");
-      callback(MODE_UNKNOWN);
-   });
+   logMessage(LOG_INFO, "⚠️  Arranque: in_mode atual nao reconhecido (" + config.in_mode + ")");
+   return MODE_UNKNOWN;
 }
 
 function applySwitchOutput(target_output, callback) {
@@ -407,37 +434,32 @@ function finishCommandCycle(state, command_succeeded) {
    });
 }
 
-function reconcileStartupModeIfNeeded() {
-   if (!startup_sync_pending ||
-       startup_mode_probe_pending ||
-       startup_connectivity_probe_pending) {
-      return;
-   }
-
-   startup_sync_pending = false;
-
+function reconcileStartupMode(callback) {
    if (online_status === 1) {
       if (current_mode === MODE_ONLINE) {
+         callback();
          return;
       }
 
       logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado ONLINE");
       setOnlineModeIfNeeded(function(success) {
          if (!success) {
+            callback();
             return;
          }
 
-         applySwitchOutput(true, function() {});
+         applySwitchOutput(true, callback);
       });
       return;
    }
 
    if (current_mode === MODE_OFFLINE) {
+      callback();
       return;
    }
 
    logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado OFFLINE");
-   setOfflineModeIfNeeded(function() {});
+   setOfflineModeIfNeeded(callback);
 }
 
 function applyOfflineCommand(state, callback) {
@@ -446,28 +468,27 @@ function applyOfflineCommand(state, callback) {
       return;
    }
 
-   getSwitchOutput(function(current_output) {
-      setOfflineModeIfNeeded(function(success, changed_mode) {
-         if (!success) {
-            callback(false);
-            return;
-         }
+   const current_output = getSwitchOutput();
+   setOfflineModeIfNeeded(function(success, changed_mode) {
+      if (!success) {
+         callback(false);
+         return;
+      }
 
-         if (!changed_mode) {
-            callback(true);
-            return;
-         }
+      if (!changed_mode) {
+         callback(true);
+         return;
+      }
 
-         armModeChangeGuard(state);
+      armModeChangeGuard(state);
 
-         if (current_output === null) {
-            logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
-            callback(true);
-            return;
-         }
+      if (current_output === null) {
+         logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
+         callback(true);
+         return;
+      }
 
-         applySwitchOutput(!current_output, callback);
-      });
+      applySwitchOutput(!current_output, callback);
    });
 }
 
@@ -532,18 +553,13 @@ function processCommand(state) {
 
 Shelly.addEventHandler(function(e) {
    if (e.component === "input:0") {
-      
-      const current_state = e.info.state;
-      const now = Date.now();
-
-      if (guarded_input_until !== 0 && now > guarded_input_until) {
-         guarded_input_state = null;
-         guarded_input_until = 0;
+      if (!e.info || typeof e.info.state !== "boolean") {
+         return;
       }
-      
-      if (guarded_input_state !== null &&
-          current_state === guarded_input_state &&
-          now <= guarded_input_until) {
+
+      const current_state = e.info.state;
+
+      if (current_state === guarded_input_state) {
          logMessage(LOG_DEBUG, "🛡️  IGNORADO - edge de transicao ja tratado");
          return;
       }
@@ -576,11 +592,6 @@ Shelly.addEventHandler(function(e) {
 logMessage(LOG_INFO, "🚀 SMART SWITCH FALLBACK - Sistema Inicializado");
 logMessage(LOG_INFO, "==============================================================");
 
-detectCurrentModeFromConfig(function(detected_mode) {
-   current_mode = detected_mode;
-   startup_mode_probe_pending = false;
-   reconcileStartupModeIfNeeded();
-});
-
+current_mode = detectCurrentModeFromConfig();
 do_online_check();
 updateTimer();

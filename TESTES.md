@@ -73,6 +73,36 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 
 Nota: os testes marcados como `Alvo P0` podem falhar antes da implementacao das HWD P0, porque definem o comportamento de destino e nao apenas o comportamento atual.
 
+## Avaliação da mudança de modo nas verificações periódicas
+
+Para reproduzir os ensaios da [#11](https://github.com/teixemf/shelly_scripts/issues/11), corre `node --test tests/experiments/periodic_mode.test.js` na raiz do repositório.
+
+O simulador compara o watchdog actual com um protótipo que aplica `flip` ou `detached` depois do resultado final de uma verificação em segundo plano. O protótipo aguarda a confirmação de `Switch.SetConfig` e deixa os comandos já em curso seguir o fluxo habitual. Cada chamada a `Switch.SetConfig` conta como uma operação de escrita da configuração. O atraso de 25 ms na confirmação da escrita e a espera de um segundo pela falha HTTP são parâmetros do ensaio. A contagem de escritas físicas e a latência do relé ficam por medir no dispositivo.
+
+| Cenário | Mudança por clique | Mudança periódica no protótipo |
+| --- | --- | --- |
+| Falha HTTP confirmada antes do primeiro clique | A saída muda depois da falha HTTP e da confirmação de `flip`. | A saída muda no próprio clique quando `flip` já está activo. |
+| Falha HTTP isolada, seguida de sucesso na nova tentativa | 0 escritas de configuração. | 0 escritas de configuração. |
+| Oito resultados alternados em pares, com quatro mudanças confirmadas e sem cliques | 0 escritas de configuração. | 4 escritas de configuração, uma por mudança. |
+| Recuperação com o relé desligado | O clique seguinte volta a alimentar a lâmpada em `flip` antes de passar a `detached`. | Passa a `detached` com a saída desligada. O clique seguinte deixa a lâmpada sem alimentação. |
+| Clique durante a escrita de `flip` pedida em segundo plano | A falha confirmada no clique muda o modo e aplica uma inversão. | O clique chega em `detached`. Depois da escrita, é marcado como processado e a saída fica no mesmo estado. |
+| Clique que partilha a verificação e novos cliques enquanto aguarda a escrita | Uma escrita, uma inversão e tratamento do último estado pendente. O duplicado durante a protecção é ignorado. | O comando em curso segue o mesmo fluxo e obtém o mesmo resultado. |
+
+A avaliação favorece a mudança por clique. Antecipar `flip` beneficia o primeiro clique quando a configuração já foi aplicada, mas a janela da escrita pode deixar um clique sem efeito. Antecipar `detached` pode deixar a lâmpada sem alimentação. Para reconsiderar a mudança periódica, é preciso validar os cliques durante a escrita e definir como recuperar a alimentação com a saída desligada. [Issue #6](https://github.com/teixemf/shelly_scripts/issues/6)
+
+## Alimentação da lâmpada ao regressar a `detached`
+
+Para reproduzir os ensaios da [#6](https://github.com/teixemf/shelly_scripts/issues/6), corre `node --test tests/experiments/recovery_power.test.js` na raiz do repositório. O protótipo pode repor a alimentação com `Switch.Set(on: true)` depois de confirmar a mudança para `detached`, quando a leitura do relé indica uma saída desligada.
+
+| Saída depois do clique de recuperação | Preservar a saída | Repor a alimentação no protótipo |
+| --- | --- | --- |
+| Desligada | O relé fica desligado. O próximo `light.turn_on` fica sem efeito enquanto a lâmpada estiver sem alimentação. | O relé volta a ligar, contrariando o clique. O próximo comando pode chegar durante o arranque Zigbee. |
+| Ligada | O relé permanece ligado. O arranque Zigbee começa quando o clique repõe a alimentação em `flip`. | A saída e o tempo de arranque são iguais, sem escrita adicional no relé. |
+
+A política escolhida é preservar a saída para respeitar o clique que desencadeia a recuperação. Em ambos os casos, `initial_state=on` configura o estado do relé quando o próprio Shelly recebe alimentação. O comando `light.turn_on` destina-se à lâmpada Zigbee e só pode surtir efeito quando esta tem alimentação e está disponível.
+
+O simulador pressupõe um arranque Zigbee de 3 segundos a partir da reposição da alimentação. A duração real e o resultado do primeiro comando do Home Assistant são verificados com o procedimento MAN-06. [Testes manuais](TESTES_MANUAIS.md#man-06--recuperação-para-online-após-fallback)
+
 ## Matriz de testes em hardware
 
 | ID | Tipo | HWD | Cenario | Procedimento | Esperado |

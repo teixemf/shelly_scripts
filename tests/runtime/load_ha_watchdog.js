@@ -12,6 +12,8 @@ function loadHaWatchdog(runtime, config = {}) {
     ha_token: config.ha_token ?? 'test-token',
     ha_port: config.ha_port ?? 8123,
     ha_domain: config.ha_domain ?? 'ha.local',
+    ha_scheme: config.ha_scheme,
+    ha_tls_ca: config.ha_tls_ca,
     zigbee_integration: config.zigbee_integration ?? 'zigbee2mqtt',
     log_verbosity: config.log_verbosity_override ?? 3,
     ...runtime.contextGlobals,

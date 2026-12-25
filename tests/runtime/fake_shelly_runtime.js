@@ -3,6 +3,7 @@
 function createFakeRuntime(options = {}) {
   const nowStart = options.nowStart ?? 0;
   let nowMs = nowStart;
+  let wallClockOffsetMs = 0;
   let switchOutput = options.switchOutput ?? true;
   let inputState = options.inputState ?? true;
   const switchConfig = {
@@ -78,15 +79,22 @@ function createFakeRuntime(options = {}) {
     }
 
     if (method === 'Switch.SetConfig') {
-      if (params && params.config) {
-        if (typeof params.config.in_mode !== 'undefined') {
-          switchConfig.in_mode = params.config.in_mode;
+      const applyConfig = () => {
+        if (params && params.config) {
+          if (typeof params.config.in_mode !== 'undefined') {
+            switchConfig.in_mode = params.config.in_mode;
+          }
+          if (typeof params.config.initial_state !== 'undefined') {
+            switchConfig.initial_state = params.config.initial_state;
+          }
         }
-        if (typeof params.config.initial_state !== 'undefined') {
-          switchConfig.initial_state = params.config.initial_state;
-        }
+        if (typeof cb === 'function') cb({}, 0, null);
+      };
+      if (options.switchConfigDelay) {
+        Timer.set(options.switchConfigDelay, false, applyConfig);
+      } else {
+        applyConfig();
       }
-      if (typeof cb === 'function') cb({}, 0, null);
       return;
     }
 
@@ -122,6 +130,16 @@ function createFakeRuntime(options = {}) {
 
   const Shelly = {
     call: options.shellyCall || defaultShellyCall,
+    getComponentConfig(component, id) {
+      if (component !== 'switch' || id !== 0) return null;
+      if (Object.hasOwn(options, 'switchConfigReading')) return options.switchConfigReading;
+      return { ...switchConfig };
+    },
+    getComponentStatus(component, id) {
+      if (component !== 'switch' || id !== 0) return null;
+      if (Object.hasOwn(options, 'switchStatus')) return options.switchStatus;
+      return { output: switchOutput };
+    },
     addEventHandler(handler) {
       eventHandlers.push(handler);
     },
@@ -151,6 +169,10 @@ function createFakeRuntime(options = {}) {
     nowMs = target;
   }
 
+  function emitEvent(event) {
+    for (const handler of eventHandlers) handler(event);
+  }
+
   function emitInputState(state) {
     const nextInputState = !!state;
 
@@ -160,11 +182,10 @@ function createFakeRuntime(options = {}) {
 
     inputState = nextInputState;
 
-    const event = {
+    emitEvent({
       component: 'input:0',
       info: { state: inputState },
-    };
-    for (const h of eventHandlers) h(event);
+    });
   }
 
   function replyHttpOnce({ code = 200, body = '{"state":"on"}' } = {}, errorCode = 0, error = null) {
@@ -195,14 +216,18 @@ function createFakeRuntime(options = {}) {
       Shelly,
       Timer,
       print,
-      Date: { now: () => nowMs },
+      Date: { now: () => nowMs + wallClockOffsetMs },
     },
     logs,
     shellyCalls,
     pendingHttp,
+    emitEvent,
     emitInputState,
     replyHttpOnce,
     advanceBy,
+    adjustWallClock(ms) {
+      wallClockOffsetMs += ms;
+    },
     getPendingHttpCount,
     getTimersSnapshot,
     getSwitchOutput: () => switchOutput,

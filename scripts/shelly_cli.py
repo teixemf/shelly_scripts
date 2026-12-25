@@ -247,28 +247,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Timeout HTTP em segundos",
     )
 
-    deploy = subparsers.add_parser("deploy", parents=[common], help="Faz deploy do script de teste")
-    deploy.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
-    deploy.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
-    deploy.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
-    deploy.add_argument(
+    ha_config = argparse.ArgumentParser(add_help=False)
+    ha_config.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Domínio ou IP do Home Assistant")
+    ha_config.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
+    ha_config.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
+    ha_config.add_argument(
+        "--ha-scheme",
+        default=os.getenv("HA_SCHEME"),
+        help="Protocolo do Home Assistant: http (por omissão) ou https",
+    )
+    ha_config.add_argument(
+        "--ha-tls-ca",
+        default=os.getenv("HA_TLS_CA"),
+        help="CA para HTTPS: builtin (por omissão) ou user_ca.pem",
+    )
+    ha_config.add_argument(
         "--zigbee-integration",
         default=os.getenv("ZIGBEE_INTEGRATION", DEFAULT_ZIGBEE_INTEGRATION),
         help="Integracao Zigbee: zigbee2mqtt ou zha",
     )
 
+    subparsers.add_parser("deploy", parents=[common, ha_config], help="Faz deploy do script de teste")
     deploy_prod = subparsers.add_parser(
         "deploy-prod",
-        parents=[common],
+        parents=[common, ha_config],
         help="Faz deploy de producao do script",
-    )
-    deploy_prod.add_argument("--ha-domain", default=os.getenv("HA_DOMAIN"), help="Dominio ou IP do Home Assistant")
-    deploy_prod.add_argument("--ha-port", default=os.getenv("HA_PORT"), help="Porta do Home Assistant")
-    deploy_prod.add_argument("--ha-token", default=os.getenv("HA_TOKEN"), help="Token do Home Assistant")
-    deploy_prod.add_argument(
-        "--zigbee-integration",
-        default=os.getenv("ZIGBEE_INTEGRATION", DEFAULT_ZIGBEE_INTEGRATION),
-        help="Integracao Zigbee: zigbee2mqtt ou zha",
     )
     deploy_prod.add_argument(
         "--no-enable-on-boot",
@@ -360,15 +363,28 @@ def render_script(
     ha_token: str,
     log_verbosity: int = 3,
     zigbee_integration: str = DEFAULT_ZIGBEE_INTEGRATION,
+    ha_scheme: str | None = None,
+    ha_tls_ca: str | None = None,
 ) -> str:
     port = parse_port(ha_port)
     integration = resolve_zigbee_integration(zigbee_integration)
+    scheme = normalize_optional(ha_scheme) or "http"
+    tls_ca = normalize_optional(ha_tls_ca) or "builtin"
+    if scheme not in ("http", "https"):
+        raise ShellyCliError("HA_SCHEME inválido. Valores permitidos: http, https.")
+    if tls_ca not in ("builtin", "user_ca.pem"):
+        raise ShellyCliError("HA_TLS_CA inválida. Valores permitidos: builtin, user_ca.pem.")
+    if tls_ca == "user_ca.pem" and scheme != "https":
+        raise ShellyCliError("HA_TLS_CA=user_ca.pem requer HA_SCHEME=https.")
+
     source = load_script_source(script_path)
     header = (
         "// Configuracao injectada pelo deploy assistido.\n"
         f"const ha_token = {json.dumps(ha_token)};\n"
         f"const ha_port = {port};\n"
-        f"const ha_domain = {json.dumps(ha_domain)};\n\n"
+        f"const ha_domain = {json.dumps(ha_domain)};\n"
+        f"const ha_scheme = {json.dumps(scheme)};\n"
+        f"const ha_tls_ca = {json.dumps(tls_ca)};\n\n"
         f"const zigbee_integration = {json.dumps(integration)};\n"
         f"const log_verbosity = {log_verbosity};\n\n"
     )
@@ -653,10 +669,22 @@ def replace_named_script(
     return get_or_create_script(client, remote_name)
 
 
+def render_deploy_script(args: argparse.Namespace, script_path: Path) -> str:
+    return render_script(
+        script_path,
+        resolve_required(args.ha_domain, "HA_DOMAIN"),
+        resolve_required(args.ha_port, "HA_PORT"),
+        resolve_required(args.ha_token, "HA_TOKEN"),
+        zigbee_integration=args.zigbee_integration,
+        ha_scheme=args.ha_scheme,
+        ha_tls_ca=args.ha_tls_ca,
+    )
+
+
 def deploy(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_remote_name(script_path, args.script_name)
-    zigbee_integration = resolve_zigbee_integration(args.zigbee_integration)
+    rendered = render_deploy_script(args, script_path)
     auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
         resolve_required(args.host, "SHELLY_HOST"),
@@ -666,14 +694,6 @@ def deploy(args: argparse.Namespace) -> int:
     )
     snapshot = get_device_snapshot(client)
     print_device_banner(snapshot, remote_name)
-
-    rendered = render_script(
-        script_path,
-        resolve_required(args.ha_domain, "HA_DOMAIN"),
-        resolve_required(args.ha_port, "HA_PORT"),
-        resolve_required(args.ha_token, "HA_TOKEN"),
-        zigbee_integration=zigbee_integration,
-    )
 
     script = recreate_named_script(client, remote_name)
     script_id = script["id"]
@@ -691,7 +711,7 @@ def deploy(args: argparse.Namespace) -> int:
 def deploy_production(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_production_remote_name(script_path, args.script_name)
-    zigbee_integration = resolve_zigbee_integration(args.zigbee_integration)
+    rendered = render_deploy_script(args, script_path)
     auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
         resolve_required(args.host, "SHELLY_HOST"),
@@ -701,14 +721,6 @@ def deploy_production(args: argparse.Namespace) -> int:
     )
     snapshot = get_device_snapshot(client)
     print_device_banner(snapshot, remote_name)
-
-    rendered = render_script(
-        script_path,
-        resolve_required(args.ha_domain, "HA_DOMAIN"),
-        resolve_required(args.ha_port, "HA_PORT"),
-        resolve_required(args.ha_token, "HA_TOKEN"),
-        zigbee_integration=zigbee_integration,
-    )
 
     script = replace_named_script(client, remote_name, args.yes)
     script_id = script["id"]
