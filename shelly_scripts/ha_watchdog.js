@@ -292,16 +292,14 @@ function beginOfflineSafetyWindow() {
    });
 }
 
-function getSwitchOutput(callback) {
-   Shelly.call("Switch.GetStatus", {'id': 0}, function(result, error_code, error) {
-      if (error_code !== 0 || !result || typeof result.output === "undefined") {
-         logMessage(LOG_INFO, "⚠️  Nao foi possivel ler o estado atual da carga");
-         callback(null);
-         return;
-      }
+function getSwitchOutput() {
+   const status = Shelly.getComponentStatus("switch", 0);
+   if (!status || typeof status.output !== "boolean") {
+      logMessage(LOG_INFO, "⚠️  Nao foi possivel ler o estado atual da carga");
+      return null;
+   }
 
-      callback(!!result.output);
-   });
+   return status.output;
 }
 
 function logRpcFailure(method, error_code, error_message) {
@@ -466,28 +464,27 @@ function applyOfflineCommand(state, callback) {
       return;
    }
 
-   getSwitchOutput(function(current_output) {
-      setOfflineModeIfNeeded(function(success, changed_mode) {
-         if (!success) {
-            callback(false);
-            return;
-         }
+   const current_output = getSwitchOutput();
+   setOfflineModeIfNeeded(function(success, changed_mode) {
+      if (!success) {
+         callback(false);
+         return;
+      }
 
-         if (!changed_mode) {
-            callback(true);
-            return;
-         }
+      if (!changed_mode) {
+         callback(true);
+         return;
+      }
 
-         armModeChangeGuard(state);
+      armModeChangeGuard(state);
 
-         if (current_output === null) {
-            logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
-            callback(true);
-            return;
-         }
+      if (current_output === null) {
+         logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
+         callback(true);
+         return;
+      }
 
-         applySwitchOutput(!current_output, callback);
-      });
+      applySwitchOutput(!current_output, callback);
    });
 }
 

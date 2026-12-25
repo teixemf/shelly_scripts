@@ -383,18 +383,45 @@ test('AUTO-06: primeira transicao offline configura flip e termina bloqueio Zigb
 });
 
 test('AUTO-06B: clique que provoca a entrada em offline aplica logo o estado local pedido', () => {
-  const runtime = createFakeRuntime({ inputState: false });
-  loadHaWatchdog(runtime);
+  for (const switchOutput of [true, false]) {
+    const runtime = createFakeRuntime({ inputState: false, switchOutput });
+    loadHaWatchdog(runtime);
 
-  completeInitialOnlineCheck(runtime);
-  assert.equal(runtime.getSwitchOutput(), true);
+    completeInitialOnlineCheck(runtime);
+    assert.equal(runtime.getSwitchOutput(), switchOutput);
 
-  enterOfflineMode(runtime, true);
+    enterOfflineMode(runtime, true);
+    runtime.emitInputState(true);
 
-  assert.equal(countSetConfigMode(runtime, 'flip'), 1);
-  assert.equal(runtime.getSwitchOutput(), false);
-  assert.equal(countSwitchSetOutput(runtime, false), 1);
-  assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
+    assert.equal(countSetConfigMode(runtime, 'flip'), 1);
+    assert.equal(runtime.getSwitchOutput(), !switchOutput);
+    assert.equal(countSwitchSetOutput(runtime, !switchOutput), 1);
+    assert.equal(countCalls(runtime, 'Switch.Set'), 1);
+    assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
+    assert.equal(countCalls(runtime, 'Switch.GetStatus'), 0);
+  }
+});
+
+test('uma leitura inválida da saída permite entrar em flip sem inverter o relé', () => {
+  for (const switchStatus of [null, {}, { output: null }, { output: 'false' }, { output: 0 }]) {
+    const runtime = createFakeRuntime({ inputState: false, switchOutput: true, switchStatus });
+    loadHaWatchdog(runtime);
+    completeInitialOnlineCheck(runtime);
+
+    enterOfflineMode(runtime, true);
+
+    assert.equal(runtime.getSwitchConfig().in_mode, 'flip');
+    assert.equal(runtime.getSwitchOutput(), true);
+    assert.equal(countCalls(runtime, 'Switch.Set'), 0);
+    assert.equal(countCalls(runtime, 'Switch.Toggle'), 0);
+    assert.equal(countCalls(runtime, 'Switch.GetStatus'), 0);
+
+    waitForOfflineSafetyWindow(runtime);
+    runtime.emitInputState(false);
+    runtime.replyHttpOnce({ code: 500, body: '{}' });
+    assert.equal(runtime.getSwitchOutput(), false);
+    assert.equal(countCalls(runtime, 'Switch.Set'), 0);
+  }
 });
 
 test('AUTO-07: novo clique em offline estavel nao reconfigura flip outra vez', () => {

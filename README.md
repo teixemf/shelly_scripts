@@ -8,6 +8,8 @@ Este repositorio contem um script Shelly que alterna entre:
 O objetivo e preservar uma boa experiencia smart sem perder funcionamento local quando a infraestrutura validada pelo script fica offline.
 
 O watchdog só trata eventos de `input:0` com `state` booleano como acções do interruptor.
+No primeiro clique que ativa `flip`, lê a saída do relé diretamente no Shelly.
+Se a leitura não devolver um estado booleano, ativa o controlo local e mantém o estado da saída nesse clique.
 
 ## Agente especializado Shelly
 

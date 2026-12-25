@@ -122,6 +122,11 @@ function createFakeRuntime(options = {}) {
 
   const Shelly = {
     call: options.shellyCall || defaultShellyCall,
+    getComponentStatus(component, id) {
+      if (component !== 'switch' || id !== 0) return null;
+      if (Object.hasOwn(options, 'switchStatus')) return options.switchStatus;
+      return { output: switchOutput };
+    },
     addEventHandler(handler) {
       eventHandlers.push(handler);
     },
