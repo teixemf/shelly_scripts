@@ -56,9 +56,9 @@ Importante:
 **Observar:**
 
 - O sistema deve ficar em `online`.
-- O log deve mostrar `📡 Verificacao de conectividade concluida: ONLINE`.
-- Se houver transição real para `online`, o log deve mostrar `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)`.
-- Em `online` já estável, deve aparecer uma mensagem `✅ Conectividade validada` sem nova reconfiguração.
+- O log deve mostrar `Verificacao de conectividade concluida: ONLINE`.
+- Se houver transição real para `online`, o log deve mostrar `A aplicar modo fisico ONLINE: detached`.
+- Em `online` já estável, deve aparecer uma mensagem `Conectividade validada` sem nova reconfiguração.
 - A lâmpada não deve perder alimentação física nem dar sinais de reboot Zigbee.
 
 **PASS:** o Shelly mantém `detached` e a luz continua alimentada fisicamente.
@@ -85,11 +85,11 @@ Importante:
 
 - Este teste valida tanto a mudança técnica para `offline` como o comportamento funcional exigido no momento da transição.
 - O primeiro clique após a queda tem de desligar logo a luz; não é aceitável que só o clique seguinte passe a controlar a carga.
-- O log deve mostrar uma falha, por exemplo `❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: ...)` ou `❌ Verificacao falhou: resposta HTTP inesperada (codigo: ...)`.
-- O log deve mostrar `📡 Verificacao de conectividade concluida: OFFLINE`.
-- O log deve mostrar `⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)`.
+- O log deve mostrar uma falha, por exemplo `Falha em HTTP.Request`.
+- O log deve mostrar `Verificacao de conectividade concluida: OFFLINE`.
+- O log deve mostrar `A aplicar modo fisico OFFLINE: flip`.
 - Se for a primeira entrada em `offline`, pode aparecer um bloqueio temporário de segurança.
-- Se for a primeira entrada em `offline`, também podem aparecer `📍 Primeira vez em modo offline - bloqueando 3s por seguranca` e `✅ Bloqueio de seguranca terminado - pronto para comandos`.
+- Se for a primeira entrada em `offline`, também podem aparecer `Primeira vez em modo offline - bloqueando 3s por seguranca` e `Bloqueio de seguranca terminado`.
 - O clique de confirmação deve voltar a ligar/desligar a carga como num interruptor tradicional.
 
 **PASS:** o primeiro clique desliga logo a luz, o Shelly muda para `flip` e o clique seguinte confirma controlo local funcional.
@@ -112,13 +112,13 @@ Importante:
 **Observar:**
 
 - O primeiro clique deve iniciar processamento.
-- O log deve mostrar `▶️  Novo comando do interruptor recebido`.
+- O log deve mostrar `Novo comando do interruptor recebido`.
 - O segundo clique pode ficar em espera enquanto o script ainda está ocupado.
-- O log deve mostrar `📝 Comando em espera: ON` ou `📝 Comando em espera: OFF`.
-- Depois, o log deve mostrar `🔄 Processando comando pendente`.
-- Durante a transição, o log deve acabar por mostrar `📡 Verificacao de conectividade concluida: OFFLINE`.
-- Se houver mudança de modo, o log deve mostrar `⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)`.
-- No fim do ciclo, o log deve mostrar `✅ COMANDO CONCLUIDO - Sistema pronto`.
+- O log deve mostrar `Comando em espera`.
+- Se ambos os accionamentos chegarem em `detached`, a saída final deve manter o estado inicial.
+- Durante a transição, o log deve acabar por mostrar `Verificacao de conectividade concluida: OFFLINE`.
+- Se houver mudança de modo, o log deve mostrar `A aplicar modo fisico OFFLINE: flip`.
+- No fim do ciclo, o log deve mostrar `COMANDO CONCLUIDO - Sistema pronto`.
 - O estado final da carga deve corresponder ao último clique relevante durante a ida para `offline`.
 
 **PASS:** prevalece o último estado pretendido, sem inconsistências visíveis, durante a ida para `offline`.
@@ -141,13 +141,13 @@ Importante:
 **Observar:**
 
 - O primeiro clique deve iniciar processamento.
-- O log deve mostrar `▶️  Novo comando do interruptor recebido`.
+- O log deve mostrar `Novo comando do interruptor recebido`.
 - O segundo clique pode ficar em espera enquanto o script ainda está ocupado.
-- O log deve mostrar `📝 Comando em espera: ON` ou `📝 Comando em espera: OFF`.
-- Depois, o log deve mostrar `🔄 Processando comando pendente`.
-- Durante a transição, o log deve acabar por mostrar `📡 Verificacao de conectividade concluida: ONLINE`.
-- Se houver mudança de modo, o log deve mostrar `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)`.
-- No fim do ciclo, o log deve mostrar `✅ COMANDO CONCLUIDO - Sistema pronto`.
+- O log deve mostrar `Comando em espera`.
+- Depois, o log deve mostrar `Processando comando pendente`.
+- Durante a transição, o log deve acabar por mostrar `Verificacao de conectividade concluida: ONLINE`.
+- Se houver mudança de modo, o log deve mostrar `A aplicar modo fisico ONLINE: detached`.
+- No fim do ciclo, o log deve mostrar `COMANDO CONCLUIDO - Sistema pronto`.
 - O estado final da carga deve corresponder ao último clique relevante durante o regresso a `online`.
 
 **PASS:** prevalece o último estado pretendido, sem inconsistências visíveis, durante o regresso a `online`.
@@ -175,9 +175,9 @@ Importante:
 - Em `offline`, o Shelly deve estar em `flip` e o controlo local deve funcionar.
 - Depois de a infraestrutura voltar, uma verificação periódica pode confirmar a conectividade antes de o clique mudar o modo do relé.
 - Se o clique de recuperação desligar a luz, esse estado físico deve ser preservado durante a mudança para `detached`.
-- O log deve mostrar uma mensagem `✅ Conectividade validada` adequada ao modo configurado.
-- O log deve mostrar `📡 Verificacao de conectividade concluida: ONLINE`.
-- Se houver mudança de modo, o log deve mostrar `🔄 Conectividade alterada: OFFLINE -> ONLINE` e `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)`.
+- O log deve mostrar uma mensagem de disponibilidade adequada ao modo configurado.
+- O log deve mostrar `Verificacao de conectividade concluida: ONLINE`.
+- Se houver mudança de modo, o log deve mostrar `A aplicar modo fisico ONLINE: detached`.
 
 **PASS:** ambos os cliques de recuperação mudam o modo para `detached` e preservam a saída resultante do clique. Com alimentação, a lâmpada volta a responder ao Home Assistant quando termina o arranque Zigbee.
 
@@ -198,8 +198,8 @@ Importante:
 
 - Deve existir reconfiguração nas transições reais de modo.
 - Em `online` já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
-- Em cada clique, o log pode mostrar `▶️  Novo comando do interruptor recebido`, `📡 Verificacao de conectividade concluida: ONLINE` e `✅ COMANDO CONCLUIDO - Sistema pronto`.
-- O que não deve aparecer repetidamente é `⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)` sem transição real.
+- Em cada clique, o log pode mostrar `Novo comando do interruptor recebido`, `Verificacao de conectividade concluida: ONLINE` e `COMANDO CONCLUIDO - Sistema pronto`.
+- O que não deve aparecer repetidamente é `A aplicar modo fisico ONLINE: detached` sem transição real.
 - Se o log atual ainda mostrar reconfiguração a cada evento, registar isso como evidência de comportamento por corrigir.
 
 **PASS:** a reconfiguração `detached` só aparece quando existe transição real.
@@ -222,8 +222,8 @@ Importante:
 
 - Deve existir reconfiguração nas transições reais de modo.
 - Em `offline` já estabilizado, o esperado é não observar reconfigurações repetitivas por cada clique.
-- Em cada clique, o log pode mostrar `▶️  Novo comando do interruptor recebido`, `📡 Verificacao de conectividade concluida: OFFLINE` e `✅ COMANDO CONCLUIDO - Sistema pronto`.
-- O que não deve aparecer repetidamente é `⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)` sem transição real.
+- Em cada clique, o log pode mostrar `Novo comando do interruptor recebido`, `Verificacao de conectividade concluida: OFFLINE` e `COMANDO CONCLUIDO - Sistema pronto`.
+- O que não deve aparecer repetidamente é `A aplicar modo fisico OFFLINE: flip` sem transição real.
 - Se o log atual ainda mostrar reconfiguração a cada evento, registar isso como evidência de comportamento por corrigir.
 
 **PASS:** a reconfiguração `flip` só aparece quando existe transição real.
@@ -248,10 +248,10 @@ Importante:
 **Observar:**
 
 - O sistema não deve ficar preso sem resposta.
-- O log deve mostrar uma falha, por exemplo `❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: ...)` ou `❌ Verificacao falhou: resposta HTTP inesperada (codigo: ...)`.
-- O log deve mostrar `📡 Verificacao de conectividade concluida: OFFLINE`.
-- O log deve mostrar `⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)`.
-- O log não deve mostrar `🔄 Verificacao inconclusiva, nova tentativa dentro de 2s`.
+- O log deve mostrar uma falha, por exemplo `Falha em HTTP.Request`.
+- O log deve mostrar `Verificacao de conectividade concluida: OFFLINE`.
+- O log deve mostrar `A aplicar modo fisico OFFLINE: flip`.
+- O log não deve mostrar `Verificacao inconclusiva, nova tentativa dentro de 2s`.
 - Se o clique chegar enquanto já existe retry pendente de um check de fundo, esse retry deve ser promovido a fast-fail e resolvido sem nova espera.
 - O log não deve sugerir múltiplas conclusões para a mesma falha.
 - A primeira falha deve levar diretamente a `OFFLINE`.

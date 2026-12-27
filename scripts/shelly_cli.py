@@ -266,6 +266,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.getenv("ZIGBEE_INTEGRATION", DEFAULT_ZIGBEE_INTEGRATION),
         help="Integracao Zigbee: zigbee2mqtt ou zha",
     )
+    ha_config.add_argument(
+        "--log-verbosity",
+        type=int,
+        choices=range(4),
+        default=os.getenv("HA_LOG_VERBOSITY"),
+        help="Logging: 0 desligado, 1 erros, 2 informação, 3 depuração",
+    )
 
     subparsers.add_parser("deploy", parents=[common, ha_config], help="Faz deploy do script de teste")
     deploy_prod = subparsers.add_parser(
@@ -365,6 +372,7 @@ def render_script(
     zigbee_integration: str = DEFAULT_ZIGBEE_INTEGRATION,
     ha_scheme: str | None = None,
     ha_tls_ca: str | None = None,
+    omit_source_header: bool = False,
 ) -> str:
     port = parse_port(ha_port)
     integration = resolve_zigbee_integration(zigbee_integration)
@@ -377,7 +385,16 @@ def render_script(
     if tls_ca == "user_ca.pem" and scheme != "https":
         raise ShellyCliError("HA_TLS_CA=user_ca.pem requer HA_SCHEME=https.")
 
+    if log_verbosity not in range(4):
+        raise ShellyCliError("HA_LOG_VERBOSITY inválida. Valores permitidos: 0 a 3.")
     source = load_script_source(script_path)
+    if omit_source_header:
+        lines = source.splitlines(keepends=True)
+        first_code_line = next(
+            (index for index, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("//")),
+            len(lines),
+        )
+        source = "".join(lines[first_code_line:])
     header = (
         "// Configuracao injectada pelo deploy assistido.\n"
         f"const ha_token = {json.dumps(ha_token)};\n"
@@ -669,16 +686,25 @@ def replace_named_script(
     return get_or_create_script(client, remote_name)
 
 
-def render_deploy_script(args: argparse.Namespace, script_path: Path) -> str:
+def render_deploy_script(args: argparse.Namespace, script_path: Path, production: bool = False) -> str:
+    verbosity = args.log_verbosity if args.log_verbosity is not None else (1 if production else 3)
     return render_script(
         script_path,
         resolve_required(args.ha_domain, "HA_DOMAIN"),
         resolve_required(args.ha_port, "HA_PORT"),
         resolve_required(args.ha_token, "HA_TOKEN"),
+        log_verbosity=verbosity,
         zigbee_integration=args.zigbee_integration,
         ha_scheme=args.ha_scheme,
         ha_tls_ca=args.ha_tls_ca,
+        omit_source_header=production and script_path.name == "ha_watchdog.js",
     )
+
+
+def print_script_memory(status: dict[str, Any]) -> None:
+    metrics = [f"{key}={status[key]} B" for key in ("mem_used", "mem_peak", "mem_free") if key in status]
+    if metrics:
+        print(f"- Memória no arranque ({', '.join(metrics)})")
 
 
 def deploy(args: argparse.Namespace) -> int:
@@ -705,13 +731,14 @@ def deploy(args: argparse.Namespace) -> int:
     print(f"- Slot: {script_id}")
     print(f"- Nome remoto: {remote_name}")
     print(f"- Running: {status.get('running')}")
+    print_script_memory(status)
     return 0
 
 
 def deploy_production(args: argparse.Namespace) -> int:
     script_path = Path(args.script_path)
     remote_name = derive_production_remote_name(script_path, args.script_name)
-    rendered = render_deploy_script(args, script_path)
+    rendered = render_deploy_script(args, script_path, production=True)
     auth_user, auth_password = resolve_credentials(args.user, args.password)
     client = ShellyRpcClient(
         resolve_required(args.host, "SHELLY_HOST"),
@@ -732,6 +759,7 @@ def deploy_production(args: argparse.Namespace) -> int:
     print(f"- Slot: {script_id}")
     print(f"- Nome remoto: {remote_name}")
     print(f"- Running: {status.get('running')}")
+    print_script_memory(status)
     print(f"- Arranque no boot: {args.enable_on_boot}")
     return 0
 
@@ -879,8 +907,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             3. Clica uma vez no interruptor fisico.
             4. Confirma que a lampada nao perde alimentacao fisica.
             5. Observa no log do Shelly se o sistema ficou em online/detached.
-            No log, espera ver: "📡 Verificacao de conectividade concluida: ONLINE".
-            Se houver transicao real para online, espera ver tambem: "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
+            No log, espera ver: "Verificacao de conectividade concluida: ONLINE".
+            Se houver transicao real para online, espera ver tambem: "A aplicar modo fisico ONLINE: detached".
             Em online ja estavel, nao precisas de voltar a ver reconfiguracao em todos os cliques.
             """,
         ),
@@ -895,9 +923,9 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             4. Confirma de imediato que esse primeiro clique desliga a luz.
             5. Observa a transicao para offline e a configuracao para flip.
             6. Faz um clique seguinte para confirmar que o controlo local continua funcional.
-            No log, espera ver uma falha como "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: ...)" ou "❌ Verificacao falhou: resposta HTTP inesperada (codigo: ...)".
-            Espera ver tambem: "📡 Verificacao de conectividade concluida: OFFLINE" e "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)".
-            Se for a primeira entrada em offline, podem surgir: "📍 Primeira vez em modo offline - bloqueando 3s por seguranca" e "✅ Bloqueio de seguranca terminado - pronto para comandos".
+            No log, espera ver uma falha como "Falha em HTTP.Request".
+            Espera ver tambem: "Verificacao de conectividade concluida: OFFLINE" e "A aplicar modo fisico OFFLINE: flip".
+            Se for a primeira entrada em offline, podem surgir: "Primeira vez em modo offline - bloqueando 3s por seguranca" e "Bloqueio de seguranca terminado".
             """,
         ),
         (
@@ -907,10 +935,11 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             Estado inicial a observar: luz ligada e sistema online, pronto para uma transicao real para offline.
             1. Prepara a transicao desligando a infraestrutura validada pelo script ou simulando indisponibilidade do endpoint.
             2. Faz um primeiro clique para desencadear a verificacao.
-            3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
+            3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "COMANDO CONCLUIDO - Sistema pronto".
             4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
-            No log, espera ver: "▶️  Novo comando do interruptor recebido", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
-            O ciclo deve acabar com "📡 Verificacao de conectividade concluida: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            No log, procura "Novo comando do interruptor recebido" e "Comando em espera".
+            Se ambos os cliques chegarem em detached, o efeito acumulado é aplicado ao entrar em flip.
+            O ciclo deve acabar com "Verificacao de conectividade concluida: OFFLINE" e "COMANDO CONCLUIDO - Sistema pronto".
             PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique durante a ida para offline.
             FAIL se o Shelly ficar bloqueado, ignorar ambos os cliques ou acabar num estado final incoerente com a sequencia.
             """,
@@ -922,10 +951,10 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             Estado inicial a observar: fallback ativo, luz ligada e sistema pronto para um regresso real a online.
             1. Prepara a transicao restabelecendo a infraestrutura validada pelo script.
             2. Faz um primeiro clique para desencadear a verificacao.
-            3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "✅ COMANDO CONCLUIDO - Sistema pronto".
+            3. Faz o segundo clique 0.3s a 0.7s depois do primeiro, antes de aparecer "COMANDO CONCLUIDO - Sistema pronto".
             4. Aguarda cerca de 4s para o ciclo de verificacao fechar e observa o estado final da carga e os logs.
-            No log, espera ver: "▶️  Novo comando do interruptor recebido", "📝 Comando em espera: ON/OFF" e depois "🔄 Processando comando pendente".
-            O ciclo deve acabar com "📡 Verificacao de conectividade concluida: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
+            No log, espera ver: "Novo comando do interruptor recebido", "Comando em espera" e depois "Processando comando pendente".
+            O ciclo deve acabar com "Verificacao de conectividade concluida: ONLINE" e "COMANDO CONCLUIDO - Sistema pronto".
             PASS se o sistema nao ficar preso e o estado final observado for coerente com o segundo clique durante o regresso a online.
             FAIL se o Shelly ficar bloqueado, ignorar ambos os cliques ou acabar num estado final incoerente com a sequencia.
             """,
@@ -940,8 +969,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             3. Restabelece a infraestrutura validada pelo script.
             4. Faz um clique que desligue a luz, ou aguarda o proximo ciclo e usa esse clique para desencadear o regresso a online.
             5. Confirma regresso a detached sem a carga voltar a ligar sozinha.
-            No log, espera ver uma mensagem "✅ Conectividade validada" e "📡 Verificacao de conectividade concluida: ONLINE".
-            Se houver mudanca de modo, espera ver tambem: "🔄 Conectividade alterada: OFFLINE -> ONLINE" e "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
+            No log, espera ver uma mensagem de disponibilidade adequada ao modo configurado e "Verificacao de conectividade concluida: ONLINE".
+            Se houver mudanca de modo, espera ver tambem: "A aplicar modo fisico ONLINE: detached".
             """,
         ),
         (
@@ -952,8 +981,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             1. Confirma visualmente que a luz comeca ligada.
             2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em online estavel.
             3. Observa se surgem reconfiguracoes detached repetidas sem transicao real.
-            No log, podes ver "▶️  Novo comando do interruptor recebido", "📡 Verificacao de conectividade concluida: ONLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
-            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)".
+            No log, podes ver "Novo comando do interruptor recebido", "Verificacao de conectividade concluida: ONLINE" e "COMANDO CONCLUIDO - Sistema pronto".
+            O que nao deve aparecer repetidamente sem transicao real e: "A aplicar modo fisico ONLINE: detached".
             """,
         ),
         (
@@ -964,8 +993,8 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             1. Confirma visualmente que a luz comeca ligada.
             2. Faz 3 a 5 cliques com 2 a 3 segundos entre cada clique, mantendo o sistema em offline estavel.
             3. Observa se surgem reconfiguracoes flip repetidas sem transicao real.
-            No log, podes ver "▶️  Novo comando do interruptor recebido", "📡 Verificacao de conectividade concluida: OFFLINE" e "✅ COMANDO CONCLUIDO - Sistema pronto".
-            O que nao deve aparecer repetidamente sem transicao real e: "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)".
+            No log, podes ver "Novo comando do interruptor recebido", "Verificacao de conectividade concluida: OFFLINE" e "COMANDO CONCLUIDO - Sistema pronto".
+            O que nao deve aparecer repetidamente sem transicao real e: "A aplicar modo fisico OFFLINE: flip".
             """,
         ),
         (
@@ -979,10 +1008,10 @@ def build_assisted_cases() -> list[tuple[str, str, str]]:
             4. Confirma que a primeira falha faz o sistema assumir offline sem retry.
             5. Se quiseres exercitar novo input, faz um segundo clique 0.5s a 1.5s depois da transicao para offline.
             6. Aguarda o fecho do ciclo e observa logs, estado final da carga e tempo de recuperacao.
-            No log, espera ver uma falha como "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: ...)" ou "❌ Verificacao falhou: resposta HTTP inesperada (codigo: ...)".
-            Espera ver tambem: "📡 Verificacao de conectividade concluida: OFFLINE" e "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)".
+            No log, espera ver uma falha como "Falha em HTTP.Request".
+            Espera ver tambem: "Verificacao de conectividade concluida: OFFLINE" e "A aplicar modo fisico OFFLINE: flip".
             Se o clique chegar enquanto existe retry pendente de um check de fundo, esse retry deve ser promovido a fast-fail e fechar sem nova espera.
-            Nao deve aparecer: "🔄 Verificacao inconclusiva, nova tentativa dentro de 2s".
+            Nao deve aparecer: "Verificacao inconclusiva, nova tentativa dentro de 2s".
             PASS se o sistema assumir offline a primeira falha, sem ficar preso, sem logs contraditorios e com um estado final coerente com o ultimo clique relevante.
             FAIL se aparecer retry, se o sistema bloquear, entrar em estados contraditorios ou acabar num estado final incoerente.
             SKIP se nao conseguires reproduzir de forma controlada a falha temporaria.

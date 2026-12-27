@@ -40,10 +40,9 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 
 | ID | Tipo | HWD | Cenario | Setup | Acao | Esperado |
 | --- | --- | --- | --- | --- | --- | --- |
-| AUTO-01 | Regressao base | - | Arranque do script | Script carrega no runtime fake | Avaliar o ficheiro | Faz um `HTTP.Request` inicial e agenda o timer recorrente inicial de arranque |
+| AUTO-01 | Regressao base | - | Arranque do script | Script carrega no runtime fake | Avaliar o ficheiro | Faz um `HTTP.Request` inicial e agenda a próxima verificação após a resposta |
 | AUTO-01B | Alvo P0 | - | Arranque com Shelly ainda em `flip` | Script arranca com relay alimentado e `in_mode=flip` | Responder `ONLINE` ao check inicial e fazer o primeiro clique | O arranque reconcilia `detached` antes do primeiro clique util e evita o corte fisico seguido de religar |
 | AUTO-02 | Regressao base | - | Clique com sistema online | Resposta HTTP `200` com `state=on` | Clique no interruptor | Mantem relay ligado e aplica `detached` |
-| AUTO-03 | Alvo P0 | HWD-003 | Falha HTTP de fundo com retry | Estado inicial online | Check sem clique e primeira resposta falha | O resultado final so e entregue apos o retry, sem transicao offline intermédia |
 | AUTO-03B | Alvo P0 | HWD-003/HWD-005 | Estado `off` confirmado pelo HA sem retry | Estado inicial online | Clique e resposta HTTP `200` com `state=off` | Entra logo em `offline`, sem esperar pelo retry |
 | AUTO-03C | Alvo P0 | HWD-003/HWD-005 | HA offline com clique sem retry | Estado inicial online | Clique e erro de ligacao ao HA | Entra logo em `offline`, sem esperar 2s por retry |
 | AUTO-04 | Regressao base | - | Evento duplicado | Ultimo estado ja processado igual ao novo | Novo evento com o mesmo estado | Ignora o evento e nao faz novo `HTTP.Request` |
@@ -52,19 +51,20 @@ Os scripts `test-node.sh` e `test-in-docker.sh` usam o reporter `spec` com `FORC
 | AUTO-06B | Alvo P0 | HWD-005 | Primeiro clique util na entrada em offline | Estado inicial online com relay ligado | Clique seguido de falha | A transicao para `flip` aplica logo o estado fisico final esperado da carga |
 | AUTO-07 | Alvo P0 | HWD-004 | Offline estavel sem reconfiguracao repetida | Ja esta em modo offline | Novo clique com HA ainda offline | Nao volta a chamar `Switch.SetConfig(flip)` |
 | AUTO-08 | Alvo P0 | HWD-001 | Serializacao de checks HTTP | Timer, clique e retry disputam o fluxo | Provocar sobreposicao de pedidos | Nunca existe mais de um `HTTP.Request` pendente |
-| AUTO-09 | Alvo P0 | HWD-002 | Multiplos consumidores do mesmo check | Timer e comando pedem verificacao sobreposta | Responder a um unico check | Todos recebem o mesmo resultado sem perda de callback |
-| AUTO-10 | Alvo P0 | HWD-003 | Retry no mesmo ciclo logico | Check falha e faz retry | Responder sucesso no retry | Existe um unico desfecho funcional para os waiters do check |
+| AUTO-09 | Alvo P0 | HWD-002 | Verificação partilhada | Timer e comando sobrepõem-se | Responder a um único pedido | O comando usa a resposta e termina |
+| AUTO-10 | Alvo P0 | HWD-003 | Retry no mesmo ciclo logico | Check falha e faz retry | Responder sucesso no retry | Mantém-se o modo do relé e a cadência online |
 | AUTO-11 | Alvo P0 | HWD-004 | Online estavel sem reconfiguracao repetida | Ja esta em modo online | Cliques repetidos com HA online | Nao volta a chamar `Switch.SetConfig(detached)` |
 | AUTO-12 | Alvo P0 | HWD-004 | Offline estavel sem reconfiguracao repetida | Ja esta em modo offline | Cliques repetidos com HA offline | Nao volta a chamar `Switch.SetConfig(flip)` |
-| AUTO-13 | Alvo P0 | HWD-001/HWD-002 | Overlap entre timer e clique | Timer recorrente dispara antes do clique | Fazer clique com check em curso | Nao ha checks paralelos nem comando preso |
+| AUTO-13 | Alvo P0 | HWD-001/HWD-002 | Overlap entre timer e clique | Timer dispara antes do clique | Fazer clique com check em curso | Nao ha checks paralelos nem comando preso |
 | AUTO-14 | Alvo P0 | HWD-001/HWD-002/HWD-003 | Overlap entre retry e novo clique | Retry pendente apos falha inicial | Novo clique antes da nova verificacao | Nao duplica trabalho e preserva o ultimo estado desejado |
 | AUTO-15 | Alvo P0 | HWD-001/HWD-002 | Clique durante check inicial | O check de arranque ainda esta em voo | Clicar antes da primeira resposta HTTP | O comando reaproveita o resultado do check inicial sem novo pedido |
-| AUTO-16 | Alvo P0 | HWD-001/HWD-002/HWD-003 | Retry partilhado entre timer e clique | Timer e clique partilham o mesmo check | Falhar o primeiro pedido e responder no retry | O retry continua a servir todos os waiters sem abrir um segundo fluxo |
+| AUTO-16 | Alvo P0 | HWD-001/HWD-002/HWD-003 | Retry partilhado entre timer e clique | Timer e clique partilham o mesmo check | Falhar o pedido partilhado | O comando passa a fallback sem aguardar nova tentativa |
 | AUTO-17 | Alvo P0 | HWD-004/HWD-005 | Offline estavel sem reabrir bloqueio Zigbee | Ja entrou uma vez em `offline` | Novo clique mantendo HA offline | Nao repete a logica de primeira entrada nem reabre o bloqueio |
 | AUTO-17B | Alvo P0 | - | Recuperacao para online sem religar um clique `OFF` | Sistema em `flip` com relay ligado e HA recuperado | Clique `OFF` que desencadeia o regresso a `online` | Volta a `detached` sem religar automaticamente a carga |
-| AUTO-18 | Alvo P0 | HWD-002 | Varios waiters no mesmo check | Dois callbacks registam-se no mesmo ciclo | Responder a um unico check manual | Todos os waiters recebem o mesmo resultado uma unica vez |
-| AUTO-19 | Alvo P0 | HWD-003 | Novo waiter durante retry pendente | Um check falha, agenda retry e recebe mais um waiter | Responder apenas no retry do mesmo ciclo | O waiter tardio espera pelo retry sem abrir um fluxo novo |
 | AUTO-20 | Alvo P0 | HWD-003 | Retry pendente promovido para interativo | Um check de fundo falha e agenda retry | Fazer clique antes do retry disparar e falhar de novo | O ciclo passa a fast-fail e fecha `offline` sem nova espera de 2s |
+| | Regressão | - | Arranque offline em detached | Clique antes da resposta inicial ou durante a escrita de flip | Confirmar flip após a falha | O clique tem efeito no relé |
+| | Regressão | - | Duas falhas HTTP de fundo | Sistema online | Falhar o pedido e a nova tentativa | A próxima verificação ocorre após 30 s |
+| | Regressão | - | Cliques durante a entrada em flip | Sistema em detached | Accionar uma, duas ou três vezes durante o pedido ou a escrita | Uma ou três acções invertem a saída. Duas preservam-na |
 | ZHA-01 | Regressao ZHA | - | Endpoint do modo ZHA | `zigbee_integration=zha` | Arrancar o script | Consulta o endpoint autenticado `/api/` |
 | ZHA-02 | Regressao ZHA | - | HA online em modo ZHA | Resposta `200` com `API running.` | Concluir o check | Considera o sistema online e aplica `detached` quando necessario |
 | ZHA-03 | Regressao ZHA | - | Resposta `200` invalida | Corpo sem a confirmacao da API | Concluir o check | Nao cria um falso estado online |
