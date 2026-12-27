@@ -88,7 +88,13 @@ function createFakeRuntime(options = {}) {
             switchConfig.initial_state = params.config.initial_state;
           }
         }
-        if (typeof cb === 'function') cb({}, 0, null);
+        if (typeof cb === 'function') {
+          if (options.switchConfigCallbackDelay) {
+            Timer.set(options.switchConfigCallbackDelay, false, () => cb({}, 0, null));
+          } else {
+            cb({}, 0, null);
+          }
+        }
       };
       if (options.switchConfigDelay) {
         Timer.set(options.switchConfigDelay, false, applyConfig);

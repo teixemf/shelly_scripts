@@ -27,14 +27,19 @@ function startScenario(automatic, options = {}) {
     runInContext(`
       const finishCheckWithoutAutomaticMode = finishOnlineCheck;
       finishOnlineCheck = function() {
-         if (current_check_context.interactive || is_processing || zigbee_initializing) {
+         if (is_processing || zigbee_initializing) {
             finishCheckWithoutAutomaticMode();
             return;
          }
          if (online_status === 1) {
-            setOnlineModeIfNeeded(finishCheckWithoutAutomaticMode);
+            setMode(MODE_ONLINE, finishCheckWithoutAutomaticMode);
+         } else if (current_mode !== MODE_OFFLINE) {
+            setMode(MODE_OFFLINE, function(success) {
+               if (success) startModeWindow(null, true);
+               finishCheckWithoutAutomaticMode();
+            });
          } else {
-            setOfflineModeIfNeeded(finishCheckWithoutAutomaticMode);
+            finishCheckWithoutAutomaticMode();
          }
       };
     `, context);
@@ -44,7 +49,7 @@ function startScenario(automatic, options = {}) {
 }
 
 function startPeriodicCheck({ runtime, context }) {
-  const scheduled = runtime.getTimersSnapshot().find((timer) => timer.repeat);
+  const scheduled = runtime.getTimersSnapshot().find((timer) => timer.ms >= 30000);
   runtime.advanceBy(scheduled.time - runInContext('Date.now()', context));
   assert.equal(runtime.getPendingHttpCount(), 1);
 }

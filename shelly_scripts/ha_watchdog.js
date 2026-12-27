@@ -1,597 +1,346 @@
-// ========================================
-// CONFIGURAÇÃO INICIAL
-// ========================================
+// Shelly Smart Switch Fallback
+// O deploy injecta ha_token, ha_domain, ha_port, zigbee_integration e log_verbosity.
+// ha_scheme e ha_tls_ca são opcionais (HTTP e CA integrada por omissão).
 
-// Definir no dispositivo antes de arrancar o script:
-// const ha_token = "colocar_token_aqui";
-// const ha_port = 8123;
-// const ha_domain = "homeassistant.local";
-// const ha_scheme = "http"; // opcional: "http" ou "https"
-// const ha_tls_ca = "builtin"; // opcional em HTTPS: "builtin" ou "user_ca.pem"
-// const zigbee_integration = "zigbee2mqtt"; // "zigbee2mqtt" ou "zha"
-// const log_verbosity = 3; // 0=off, 1=error, 2=info, 3=debug
-
-
-// ========================================
-// SHELLY SMART SWITCH FALLBACK SYSTEM
-// v5.0
-// ========================================
-// 
-// OBJETIVO:
-// Este script permite que um interruptor físico controle uma luz inteligente
-// Zigbee de forma híbrida:
-// 
-// - MODO ONLINE (HA disponível):
-//   └─ Interruptor envia eventos para o Home Assistant
-//   └─ HA executa automações (permite lógica complexa, ajustes de brilho, etc)
-//   └─ Luz permanece sempre alimentada
-// 
-// - MODO OFFLINE (HA indisponível):
-//   └─ Interruptor corta/restaura alimentação física diretamente
-//   └─ Luz funciona como lâmpada tradicional
-//   └─ Garante controlo sempre funcional mesmo sem rede/servidor
-// 
-// FUNCIONAMENTO:
-// 1. Verifica a infraestrutura configurada a cada 5 minutos (online) ou 30s (offline)
-// 2. Ao pressionar interruptor, verifica estado imediatamente
-// 3. Em checks de fundo, se falhar 1x faz retry após 2s (evita falsos positivos)
-//    Em checks disparados por clique, privilegia resposta rápida ao utilizador
-// 4. Muda automaticamente entre modo online/offline conforme disponibilidade
-// 5. Throttling inteligente: processa sempre o último estado desejado
-// 6. Gestão especial para inicialização Zigbee (~1.5-2s após restauro de alimentação)
-//
-// ========================================
-
-const LOG_OFF = 0;
 const LOG_ERROR = 1;
 const LOG_INFO = 2;
 const LOG_DEBUG = 3;
 const MODE_UNKNOWN = "unknown";
 const MODE_ONLINE = "online";
 const MODE_OFFLINE = "offline";
-const ZIGBEE_INTEGRATION_ZHA = "zha";
-const uses_zha = zigbee_integration === ZIGBEE_INTEGRATION_ZHA;
+const uses_zha = zigbee_integration === "zha";
 const ha_request_scheme = typeof ha_scheme === "undefined" ? "http" : ha_scheme;
 const ha_request_tls_ca = typeof ha_tls_ca === "undefined" ? "builtin" : ha_tls_ca;
 const ha_uses_https = ha_request_scheme === "https";
 const ha_transport_valid = (ha_request_scheme === "http" || ha_uses_https) &&
    (ha_request_tls_ca === "builtin" || (ha_uses_https && ha_request_tls_ca === "user_ca.pem"));
-const ha_url = ha_request_scheme + "://" + ha_domain + ":" + ha_port +
-   (uses_zha ? "/api/" : "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state");
+const ha_request = {
+   method: "GET",
+   url: ha_request_scheme + "://" + ha_domain + ":" + ha_port +
+      (uses_zha ? "/api/" : "/api/states/binary_sensor.zigbee2mqtt_bridge_connection_state"),
+   timeout: 1,
+   headers: { "Authorization": "Bearer " + ha_token }
+};
+if (ha_uses_https) {
+   ha_request.ssl_ca = ha_request_tls_ca === "builtin" ? null : "user_ca.pem";
+}
+
+const ONLINE_INTERVAL = 300000;
+const OFFLINE_INTERVAL = 30000;
+const RETRY_DELAY = 2000;
+const COMMAND_DELAY = 1500;
+const ZIGBEE_DELAY = 3000;
+const GUARD_DELAY = 251; // Inclui os primeiros 250 ms.
+
 let online_status = 0;
-const http_timeout = 1;
-const check_interval = 5 * 60;
-const offline_check_interval = 30;
-let atimer = null;
+let current_mode = MODE_UNKNOWN;
+let check_timer = null;
+let check_phase = "idle";
+let startup_sync_pending = true;
 let is_processing = false;
+let command_state = null;
 let pending_state = null;
 let last_processed_state = null;
-let zigbee_initializing = false;
-let current_mode = MODE_UNKNOWN;
-const command_process_time = 1500;
-const zigbee_init_time = 3000;
-const mode_change_guard_time = 250;
-let check_in_flight = false;
-let online_check_waiters = [];
-let retry_timer = null;
-let current_check_context = null;
 let guarded_input_state = null;
-let guarded_input_timer = null;
-let startup_sync_pending = true;
+let zigbee_initializing = false;
 
 function logMessage(level, message) {
-   if (level > log_verbosity) {
-      return;
-   }
-
+   if (level > log_verbosity) return;
    if (typeof print === "function") {
       print(message);
-      return;
-   }
-
-   if (typeof console !== "undefined" && typeof console.log === "function") {
+   } else if (typeof console !== "undefined" && typeof console.log === "function") {
       console.log(message);
    }
 }
 
-
-// ========================================
-// FUNÇÃO QUE PROCESSA A RESPOSTA HTTP
-// ========================================
-
-function ensureCheckContext() {
-   if (!current_check_context) {
-      current_check_context = {
-         interactive: false,
-         retry_count: 0
-      };
-   }
-
-   return current_check_context;
-}
-
-function describeConnectivityStatus(status) {
-   return status === 1 ? "ONLINE" : "OFFLINE";
-}
-
-function startOnlineCheckRequest() {
-   check_in_flight = true;
-   ensureCheckContext();
-
-   if (!ha_transport_valid) {
-      processHttpResponse(null, 0);
-      return;
-   }
-
-   const request = {
-      method: "GET",
-      url: ha_url,
-      timeout: http_timeout,
-      headers: {
-         "Authorization": "Bearer " + ha_token
-      }
-   };
-   if (ha_uses_https) {
-      request.ssl_ca = ha_request_tls_ca === "builtin" ? null : "user_ca.pem";
-   }
-   Shelly.call("HTTP.Request", request, processHttpResponse);
-}
-
-function processHttpResponse(result, error_code, error) {
-   const old_status = online_status;
-   const check_context = ensureCheckContext();
-   let should_retry = false;
-   
-   if (!ha_transport_valid) {
-      online_status = 0;
-      logMessage(LOG_ERROR, "❌ Configuração de protocolo ou CA do Home Assistant inválida");
-
-   } else if (error_code !== 0) {
-      online_status = 0;
-      should_retry = true;
-      logMessage(LOG_ERROR, "❌ Verificacao falhou: Home Assistant indisponivel (erro de ligacao: " + error_code + ")");
-      
-   } else if (result && result.code === 200) {
-      try {
-         const response = JSON.parse(result.body);
-         
-         const connectivity_available = uses_zha ?
-            response.message === "API running." :
-            response.state === "on";
-
-         if (connectivity_available) {
-            online_status = 1;
-            logMessage(LOG_INFO, uses_zha ?
-               "✅ Conectividade validada: Home Assistant disponivel (ZHA assumido disponivel)" :
-               "✅ Conectividade validada: HA e Zigbee2MQTT disponiveis");
-         } else {
-            online_status = 0;
-            logMessage(LOG_INFO, uses_zha ?
-               "⚠️  Verificacao concluida: resposta da API do Home Assistant nao reconhecida" :
-               "⚠️  Verificacao concluida: HA disponivel, Zigbee2MQTT indisponivel");
-         }
-         
-      } catch (e) {
-         online_status = 0;
-         logMessage(LOG_ERROR, "❌ Verificacao falhou: erro ao processar resposta JSON");
-      }
-      
-   } else if (result && result.code === 401) {
-      online_status = 0;
-      logMessage(LOG_ERROR, "❌ Verificacao falhou: token de autenticacao invalido");
-      
-   } else {
-      online_status = 0;
-      should_retry = true;
-      logMessage(LOG_ERROR, "❌ Verificacao falhou: resposta HTTP inesperada (codigo: " + (result ? result.code : "null") + ")");
-   }
-   
-   // Retry logic
-   if (online_status === 0 &&
-       should_retry &&
-       check_context.retry_count === 0 &&
-       !check_context.interactive) {
-      check_in_flight = false;
-      check_context.retry_count = 1;
-      logMessage(LOG_INFO, "🔄 Verificacao inconclusiva, nova tentativa dentro de 2s");
-      retry_timer = Timer.set(2000, false, function() {
-         retry_timer = null;
-         startOnlineCheckRequest();
-      });
-      return;
-   }
-   
-   if (old_status !== online_status) {
-      logMessage(LOG_INFO, "🔄 Conectividade alterada: " +
-                 describeConnectivityStatus(old_status) + " -> " +
-                 describeConnectivityStatus(online_status));
-      updateTimer();
-   }
-
-   if (startup_sync_pending) {
-      startup_sync_pending = false;
-      reconcileStartupMode(finishOnlineCheck);
-      return;
-   }
-
-   finishOnlineCheck();
-}
-
-function finishOnlineCheck() {
-   check_in_flight = false;
-   retry_timer = null;
-   current_check_context = null;
-
-   if (online_check_waiters.length > 0) {
-      const waiters = online_check_waiters;
-      online_check_waiters = [];
-
-      for (let i = 0; i < waiters.length; i++) {
-         waiters[i]();
-      }
-   }
-}
-
-
-// ========================================
-// FUNÇÃO QUE FAZ A VERIFICAÇÃO ONLINE
-// ========================================
-
-function do_online_check(callback, interactive){
-   if (callback) {
-      online_check_waiters.push(callback);
-   }
-
-   if (interactive) {
-      ensureCheckContext().interactive = true;
-   }
-
-   if (check_in_flight) {
-      return;
-   }
-
-   if (retry_timer !== null) {
-      if (current_check_context && current_check_context.interactive) {
-         Timer.clear(retry_timer);
-         retry_timer = null;
-         startOnlineCheckRequest();
-      }
-      return;
-   }
-
-   startOnlineCheckRequest();
-}
-
-
-// ========================================
-// FUNÇÃO QUE ATUALIZA O TIMER
-// ========================================
-
-function updateTimer() {
-   if (atimer) {
-      Timer.clear(atimer);
-   }
-   
-   const interval = (online_status === 1) ? check_interval : offline_check_interval;
-   atimer = Timer.set(1000 * interval, true, do_online_check);
-   
-   logMessage(LOG_INFO, "⏰ Agendamento ajustado para modo " +
-              describeConnectivityStatus(online_status) +
-              ": nova verificacao em " + interval + "s");
-}
-
-function armModeChangeGuard(state) {
-   if (guarded_input_timer !== null) {
-      Timer.clear(guarded_input_timer);
-   }
-
-   guarded_input_state = state;
-   // O limite de 250 ms é inclusivo. A proteção termina no milissegundo seguinte.
-   guarded_input_timer = Timer.set(mode_change_guard_time + 1, false, function() {
-      guarded_input_state = null;
-      guarded_input_timer = null;
-   });
-}
-
-function beginOfflineSafetyWindow() {
-   logMessage(LOG_INFO, "📍 Primeira vez em modo offline - bloqueando " +
-              (zigbee_init_time/1000) + "s por seguranca");
-   logMessage(LOG_INFO, "   (luz pode estar ligada e Zigbee a inicializar)");
-   zigbee_initializing = true;
-
-   Timer.set(zigbee_init_time, false, function() {
-      zigbee_initializing = false;
-      logMessage(LOG_INFO, "✅ Bloqueio de seguranca terminado - pronto para comandos");
-   });
-}
-
-function getSwitchOutput() {
-   const status = Shelly.getComponentStatus("switch", 0);
-   if (!status || typeof status.output !== "boolean") {
-      logMessage(LOG_INFO, "⚠️  Nao foi possivel ler o estado atual da carga");
-      return null;
-   }
-
-   return status.output;
-}
-
 function logRpcFailure(method, error_code, error_message) {
-   logMessage(LOG_ERROR, "❌ Falha em " + method + ": " +
-              error_code + (error_message ? " (" + error_message + ")" : ""));
+   if (log_verbosity < LOG_ERROR) return;
+   logMessage(LOG_ERROR, "Falha em " + method + ": " +
+      error_code + (error_message ? " (" + error_message + ")" : ""));
 }
 
 function detectCurrentModeFromConfig() {
    const config = Shelly.getComponentConfig("switch", 0);
-   if (!config || !config.in_mode) {
-      logMessage(LOG_INFO, "⚠️  Arranque: não foi possível ler o modo do relé");
-      return MODE_UNKNOWN;
-   }
-
-   if (config.in_mode === "detached") {
-      return MODE_ONLINE;
-   }
-
-   if (config.in_mode === "flip") {
-      return MODE_OFFLINE;
-   }
-
-   logMessage(LOG_INFO, "⚠️  Arranque: in_mode atual nao reconhecido (" + config.in_mode + ")");
+   if (config && config.in_mode === "detached") return MODE_ONLINE;
+   if (config && config.in_mode === "flip") return MODE_OFFLINE;
    return MODE_UNKNOWN;
 }
 
-function applySwitchOutput(target_output, callback) {
-   logMessage(LOG_INFO, "💡 Aplicando estado local do clique inicial: " + (target_output ? "ON" : "OFF"));
-   Shelly.call("Switch.Set", {
-      'id': 0,
-      'on': target_output
+function getSwitchOutput() {
+   const status = Shelly.getComponentStatus("switch", 0);
+   if (status && typeof status.output === "boolean") return status.output;
+   return null;
+}
+
+function applySwitchOutput(output, callback) {
+   Shelly.call("Switch.Set", { id: 0, on: output }, function(result, error_code, error_message) {
+      if (error_code !== 0) logRpcFailure("Switch.Set", error_code, error_message);
+      callback(error_code === 0);
+   });
+}
+
+function setMode(mode, callback) {
+   if (current_mode === mode) {
+      callback(true);
+      return;
+   }
+
+   const online = mode === MODE_ONLINE;
+   logMessage(LOG_INFO, online ? "A aplicar modo fisico ONLINE: detached" : "A aplicar modo fisico OFFLINE: flip");
+   Shelly.call("Switch.SetConfig", {
+      id: 0,
+      config: { in_mode: online ? "detached" : "flip", initial_state: online ? "on" : "off" }
    }, function(result, error_code, error_message) {
       if (error_code !== 0) {
-         logRpcFailure("Switch.Set", error_code, error_message);
+         logRpcFailure("Switch.SetConfig", error_code, error_message);
          callback(false);
          return;
       }
-
+      current_mode = mode;
       callback(true);
    });
 }
 
-function setOfflineModeIfNeeded(callback) {
-   if (current_mode === MODE_OFFLINE) {
-      callback(true, false);
+function endSafetyWindow() {
+   zigbee_initializing = false;
+   logMessage(LOG_INFO, "Bloqueio de seguranca terminado");
+}
+
+function startModeWindow(state, offline) {
+   if (offline) {
+      zigbee_initializing = true;
+      logMessage(LOG_INFO, "Primeira vez em modo offline - bloqueando 3s por seguranca");
+   }
+   if (state === null) {
+      if (offline) Timer.set(ZIGBEE_DELAY, false, endSafetyWindow);
       return;
    }
 
-   logMessage(LOG_INFO, "⚙️  A aplicar modo fisico OFFLINE: flip (controlo direto)");
-
-   Shelly.call("Switch.SetConfig", {
-      'id': 0,
-      config: {
-         "in_mode": "flip",
-         "initial_state": "off"
-      }
-   }, function(result, error_code, error_message) {
-      if (error_code !== 0) {
-         logRpcFailure("Switch.SetConfig", error_code, error_message);
-         callback(false, false);
-         return;
-      }
-
-      beginOfflineSafetyWindow();
-      current_mode = MODE_OFFLINE;
-      callback(true, true);
+   guarded_input_state = state;
+   // A guarda e a janela Zigbee usam o mesmo temporizador em sequência.
+   Timer.set(GUARD_DELAY, false, function() {
+      guarded_input_state = null;
+      if (offline) Timer.set(ZIGBEE_DELAY - GUARD_DELAY, false, endSafetyWindow);
    });
 }
 
-function setOnlineModeIfNeeded(callback) {
-   if (current_mode === MODE_ONLINE) {
-      callback(true, false);
-      return;
-   }
-
-   logMessage(LOG_INFO, "⚙️  A aplicar modo fisico ONLINE: detached (controlo pelo HA)");
-
-   Shelly.call("Switch.SetConfig", {
-      'id': 0,
-      config: {
-         "in_mode": "detached",
-         "initial_state": "on"
-      }
-   }, function(result, error_code, error_message) {
-      if (error_code !== 0) {
-         logRpcFailure("Switch.SetConfig", error_code, error_message);
-         callback(false, false);
-         return;
-      }
-
-      current_mode = MODE_ONLINE;
-      callback(true, true);
-   });
-}
-
-function finishCommandCycle(state, command_succeeded) {
-   if (command_succeeded) {
-      last_processed_state = state;
-   } else {
-      logMessage(LOG_INFO, "⚠️  Comando nao confirmado - estado interno mantido");
-   }
-   
-   Timer.set(command_process_time, false, function() {
-      is_processing = false;
-      
-      if (pending_state !== null && pending_state !== last_processed_state) {
-         logMessage(LOG_DEBUG, "--------------------------------------------------------------");
-         logMessage(LOG_DEBUG, "🔄 Processando comando pendente");
-         logMessage(LOG_DEBUG, "--------------------------------------------------------------");
-         const state_to_process = pending_state;
-         pending_state = null;
-         processCommand(state_to_process);
-      } else {
-         pending_state = null;
-         logMessage(LOG_DEBUG, "✅ COMANDO CONCLUIDO - Sistema pronto");
-         logMessage(LOG_DEBUG, "==============================================================");
-         logMessage(LOG_DEBUG, "");
-      }
-   });
-}
-
-function reconcileStartupMode(callback) {
-   if (online_status === 1) {
-      if (current_mode === MODE_ONLINE) {
-         callback();
-         return;
-      }
-
-      logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado ONLINE");
-      setOnlineModeIfNeeded(function(success) {
-         if (!success) {
-            callback();
-            return;
-         }
-
-         applySwitchOutput(true, callback);
-      });
-      return;
-   }
-
-   if (current_mode === MODE_OFFLINE) {
-      callback();
-      return;
-   }
-
-   logMessage(LOG_INFO, "🔧 Arranque: a alinhar modo fisico com estado OFFLINE");
-   setOfflineModeIfNeeded(callback);
-}
-
-function applyOfflineCommand(state, callback) {
+function applyOfflineCommand(callback) {
    if (current_mode === MODE_OFFLINE) {
       callback(true);
       return;
    }
+   const output = getSwitchOutput();
 
-   const current_output = getSwitchOutput();
-   setOfflineModeIfNeeded(function(success, changed_mode) {
+   setMode(MODE_OFFLINE, function(success) {
       if (!success) {
          callback(false);
          return;
       }
 
-      if (!changed_mode) {
-         callback(true);
-         return;
+      // O primeiro accionamento pediria uma inversão. O estado mais recente
+      // permite saber se os accionamentos seguintes a anularam enquanto em detached.
+      const first_state = command_state;
+      if (pending_state !== null) {
+         command_state = pending_state;
+         pending_state = null;
       }
+      startModeWindow(command_state, true);
 
-      armModeChangeGuard(state);
-
-      if (current_output === null) {
-         logMessage(LOG_INFO, "⚠️  Mantendo fallback local sem reaplicar o clique inicial");
+      if (first_state === null) {
          callback(true);
-         return;
+      } else if (output === null) {
+         logMessage(LOG_INFO, "Mantendo fallback local sem reaplicar o clique inicial");
+         callback(true);
+      } else {
+         const target = command_state === first_state ? !output : output;
+         // O relé já pode ter reagido em flip antes de chegar a confirmação da escrita.
+         if (getSwitchOutput() === target) {
+            callback(true);
+         } else {
+            applySwitchOutput(target, callback);
+         }
       }
-
-      applySwitchOutput(!current_output, callback);
    });
 }
 
 function applyOnlineCommand(state, callback) {
-   const coming_from_offline = current_mode === MODE_OFFLINE;
-
-   setOnlineModeIfNeeded(function(success, changed_mode) {
-      if (!success) {
-         callback(false);
-         return;
-      }
-
-      if (coming_from_offline) {
-         if (changed_mode) {
-            armModeChangeGuard(state);
-         }
-         logMessage(LOG_INFO, "💡 Recuperacao por clique apos fallback - preservo o estado atual da carga");
-         callback(true);
-         return;
-      }
-
-      if (changed_mode) {
-         callback(true);
-         return;
-      }
-
-      logMessage(LOG_DEBUG, "💡 Modo online: controlo via Home Assistant. Estado do relé não alterado.");
+   if (current_mode === MODE_ONLINE) {
+      logMessage(LOG_DEBUG, "Modo online: controlo via Home Assistant. Estado do relé não alterado.");
       callback(true);
+      return;
+   }
+   const recovering = current_mode === MODE_OFFLINE;
+   setMode(MODE_ONLINE, function(success) {
+      if (success && recovering) {
+         startModeWindow(state, false);
+         logMessage(LOG_INFO, "Recuperacao por clique apos fallback - preservo o estado atual da carga");
+      }
+      callback(success);
    });
 }
 
+function endCommandWindow() {
+   is_processing = false;
+   const next_state = pending_state;
+   pending_state = null;
+   if (next_state !== null && next_state !== last_processed_state) {
+      logMessage(LOG_DEBUG, "Processando comando pendente");
+      processCommand(next_state);
+   } else {
+      logMessage(LOG_DEBUG, "COMANDO CONCLUIDO - Sistema pronto");
+   }
+}
 
-// ========================================
-// FUNÇÃO QUE PROCESSA UM COMANDO
-// ========================================
+function finishCommandCycle(success) {
+   if (success) {
+      last_processed_state = command_state;
+   } else {
+      logMessage(LOG_INFO, "Comando nao confirmado - estado interno mantido");
+   }
+   command_state = null;
+   scheduleCheck();
+   Timer.set(COMMAND_DELAY, false, endCommandWindow);
+}
+
+function runScheduledCheck() {
+   check_timer = null;
+   do_online_check();
+}
+
+function scheduleCheck() {
+   check_phase = "idle";
+   const interval = online_status === 1 ? ONLINE_INTERVAL : OFFLINE_INTERVAL;
+   check_timer = Timer.set(interval, false, runScheduledCheck);
+}
+
+function logCommandConnectivity() {
+   logMessage(LOG_INFO, online_status === 1 ?
+      "Verificacao de conectividade concluida: ONLINE" : "Verificacao de conectividade concluida: OFFLINE");
+}
+
+function finishStartup(success) {
+   if (command_state === null) {
+      scheduleCheck();
+   } else {
+      logCommandConnectivity();
+      finishCommandCycle(success);
+   }
+}
+
+function finishOnlineCheck() {
+   if (startup_sync_pending) {
+      startup_sync_pending = false;
+      check_phase = "startup";
+      if (online_status === 0) {
+         applyOfflineCommand(finishStartup);
+      } else if (current_mode === MODE_ONLINE) {
+         finishStartup(true);
+      } else {
+         setMode(MODE_ONLINE, function(success) {
+            if (success) {
+               applySwitchOutput(true, finishStartup);
+            } else {
+               finishStartup(false);
+            }
+         });
+      }
+      return;
+   }
+
+   if (command_state === null) {
+      scheduleCheck();
+      return;
+   }
+   check_phase = "applying_mode";
+   logCommandConnectivity();
+   if (online_status === 1) {
+      applyOnlineCommand(command_state, finishCommandCycle);
+   } else {
+      applyOfflineCommand(finishCommandCycle);
+   }
+}
+
+function readAvailability(result) {
+   try {
+      const response = JSON.parse(result.body);
+      return uses_zha ? response.message === "API running." : response.state === "on";
+   } catch (e) {
+      logMessage(LOG_ERROR, "Verificacao falhou: erro ao processar resposta JSON");
+      return false;
+   }
+}
+
+function processHttpResponse(result, error_code) {
+   let available = false;
+   if (!ha_transport_valid) {
+      logMessage(LOG_ERROR, "Configuracao de protocolo ou CA do Home Assistant invalida");
+   } else if (error_code === 0 && result && result.code === 200) {
+      available = readAvailability(result);
+   } else if (error_code === 0 && result && result.code === 401) {
+      logMessage(LOG_ERROR, "Verificacao falhou: token de autenticacao invalido");
+   } else {
+      if (check_phase === "first" && command_state === null) {
+         check_phase = "retry_wait";
+         logMessage(LOG_INFO, "Verificacao inconclusiva, nova tentativa dentro de 2s");
+         check_timer = Timer.set(RETRY_DELAY, false, runScheduledCheck);
+         return;
+      }
+      if (startup_sync_pending || online_status === 1 ||
+          (command_state !== null && current_mode !== MODE_OFFLINE)) {
+         logRpcFailure("HTTP.Request", error_code, result && result.code ? "HTTP " + result.code : null);
+      }
+   }
+
+   if (available) {
+      logMessage(LOG_INFO, uses_zha ? "Home Assistant disponivel (ZHA assumido disponivel)" :
+         "Conectividade validada: HA e Zigbee2MQTT disponiveis");
+   }
+   online_status = available ? 1 : 0;
+   finishOnlineCheck();
+}
+
+function do_online_check() {
+   if (check_phase !== "idle" && check_phase !== "retry_wait") return;
+   if (check_timer !== null) {
+      Timer.clear(check_timer);
+      check_timer = null;
+   }
+   check_phase = check_phase === "retry_wait" ? "retry" : "first";
+   if (ha_transport_valid) {
+      Shelly.call("HTTP.Request", ha_request, processHttpResponse);
+   } else {
+      processHttpResponse(null, 0);
+   }
+}
 
 function processCommand(state) {
    is_processing = true;
-   
-   logMessage(LOG_DEBUG, "▶️  Novo comando do interruptor recebido");
-   
-   do_online_check(function() {
-      
-      logMessage(LOG_INFO, "📡 Verificacao de conectividade concluida: " + (online_status === 1 ? "ONLINE" : "OFFLINE"));
-      
-      if (online_status === 0) {
-         applyOfflineCommand(state, function(command_succeeded) {
-            finishCommandCycle(state, command_succeeded);
-         });
-      } else {
-         applyOnlineCommand(state, function(command_succeeded) {
-            finishCommandCycle(state, command_succeeded);
-         });
-      }
-   }, true);
+   command_state = state;
+   logMessage(LOG_DEBUG, "Novo comando do interruptor recebido");
+   do_online_check();
 }
 
+Shelly.addEventHandler(function(event) {
+   if (event.component !== "input:0" || !event.info || typeof event.info.state !== "boolean") return;
+   const state = event.info.state;
+   if (state === guarded_input_state) {
+      logMessage(LOG_DEBUG, "IGNORADO - edge de transicao ja tratado");
+      return;
+   }
+   guarded_input_state = null;
 
-// ========================================
-// EVENT HANDLER DO INTERRUPTOR
-// ========================================
-
-Shelly.addEventHandler(function(e) {
-   if (e.component === "input:0") {
-      if (!e.info || typeof e.info.state !== "boolean") {
-         return;
-      }
-
-      const current_state = e.info.state;
-
-      if (current_state === guarded_input_state) {
-         logMessage(LOG_DEBUG, "🛡️  IGNORADO - edge de transicao ja tratado");
-         return;
-      }
-      
-      if (zigbee_initializing) {
-         logMessage(LOG_INFO, "⏳ IGNORADO - Luz Zigbee a inicializar (aguarde)");
-         return;
-      }
-      
-      if (is_processing) {
-         pending_state = current_state;
-         logMessage(LOG_DEBUG, "📝 Comando em espera: " + (current_state ? "ON" : "OFF"));
-         return;
-      }
-      
-      if (current_state === last_processed_state) {
-         logMessage(LOG_DEBUG, "🔁 IGNORADO - Estado duplicado");
-         return;
-      }
-      
-      processCommand(current_state);
+   if (zigbee_initializing) {
+      logMessage(LOG_INFO, "IGNORADO - Luz Zigbee a inicializar (aguarde)");
+   } else if (is_processing) {
+      pending_state = state;
+      logMessage(LOG_DEBUG, "Comando em espera");
+   } else if (state === last_processed_state) {
+      logMessage(LOG_DEBUG, "IGNORADO - Estado duplicado");
+   } else {
+      processCommand(state);
    }
 });
 
-
-// ========================================
-// INICIALIZAÇÃO
-// ========================================
-
-logMessage(LOG_INFO, "🚀 SMART SWITCH FALLBACK - Sistema Inicializado");
-logMessage(LOG_INFO, "==============================================================");
-
+logMessage(LOG_INFO, "SMART SWITCH FALLBACK - Sistema Inicializado");
 current_mode = detectCurrentModeFromConfig();
 do_online_check();
-updateTimer();

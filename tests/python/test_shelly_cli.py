@@ -237,14 +237,27 @@ class ShellyCliTests(unittest.TestCase):
                         mock.patch("scripts.shelly_cli.recreate_named_script", return_value={"id": 4}),
                         mock.patch("scripts.shelly_cli.replace_named_script", return_value={"id": 4}),
                         mock.patch("scripts.shelly_cli.upload_script_code") as upload,
-                        mock.patch("scripts.shelly_cli.configure_and_start_script"),
-                        redirect_stdout(io.StringIO()),
+                        mock.patch(
+                            "scripts.shelly_cli.configure_and_start_script",
+                            return_value={"running": True, "mem_used": 8000, "mem_peak": 9000},
+                        ),
+                        redirect_stdout(io.StringIO()) as output,
                     ):
                         self.assertEqual(run(args), 0)
                     rendered = upload.call_args.args[2]
                     self.assertIn('const ha_scheme = "https";', rendered)
                     self.assertIn(expected_ca, rendered)
                     self.assertIn("const ha_port = 443;", rendered)
+                    self.assertIn(f"const log_verbosity = {3 if command == 'deploy' else 1};", rendered)
+                    self.assertEqual("// Shelly Smart Switch Fallback" in rendered, command == "deploy")
+                    self.assertIn("mem_used=8000 B, mem_peak=9000 B", output.getvalue())
+                    self.assertNotIn("mem_free=", output.getvalue())
+
+    def test_log_verbosity_can_be_overridden_by_cli_or_env(self):
+        options = ["deploy-prod", "--env-file", ""]
+        with mock.patch.dict(os.environ, {"HA_LOG_VERBOSITY": "2"}, clear=True):
+            self.assertEqual(parse_args(options).log_verbosity, 2)
+            self.assertEqual(parse_args([*options, "--log-verbosity", "0"]).log_verbosity, 0)
 
     def test_invalid_transport_config_is_rejected_before_contacting_the_shelly(self):
         required_options = ["--ha-domain", "ha.local", "--ha-port", "443", "--ha-token", "token-de-teste"]

@@ -9,13 +9,14 @@ O objetivo e preservar uma boa experiencia smart sem perder funcionamento local 
 
 O watchdog só trata eventos de `input:0` com `state` booleano como acções do interruptor.
 Nas mudanças de modo provocadas por cliques, um temporizador relativo protege contra eventos duplicados até aos 250 ms, mesmo que a hora do Shelly seja acertada.
-No primeiro clique que ativa `flip`, lê a saída do relé diretamente no Shelly.
-Se a leitura não devolver um estado booleano, ativa o controlo local e mantém o estado da saída nesse clique.
+Ao activar `flip`, compara o primeiro e o último estado do interruptor recebidos durante a transição. Dois accionamentos anulam-se. Se a leitura inicial do relé não devolver um booleano, activa o controlo local e deixa a saída como está.
 
 Ao regressar a `detached` por clique, o watchdog preserva a saída do relé. Se esse clique cortar a alimentação, a lâmpada fica inacessível a comandos Zigbee até voltar a ser alimentada. [Avaliação da recuperação](TESTES.md#alimentação-da-lâmpada-ao-regressar-a-detached)
 
 No arranque, o watchdog lê o modo do relé diretamente no Shelly. Grava a configuração se o modo for desconhecido ou estiver desalinhado com a primeira verificação de conectividade.
-Os cliques recebidos nesse intervalo partilham a verificação e aguardam a conclusão do arranque.
+Os cliques recebidos nesse intervalo partilham a verificação. Se o arranque activar `flip`, o script também aplica o efeito dos accionamentos recebidos em `detached`.
+
+Depois de cada verificação concluída, a próxima é marcada para 5 minutos se estiver online ou 30 segundos se estiver offline. Uma falha de ligação em segundo plano tem uma nova tentativa passados 2 segundos. Um accionamento partilha o pedido que já estiver em curso ou antecipa a tentativa agendada. Depois do arranque, as verificações em segundo plano apenas actualizam a disponibilidade. O modo físico continua a mudar por accionamento do interruptor.
 
 ## Agente especializado Shelly
 
@@ -84,6 +85,7 @@ Variaveis esperadas no ambiente:
 - `HA_SCHEME` (`http` por omissão; `https` para activar TLS entre o Shelly e o Home Assistant)
 - `HA_TLS_CA` (`builtin` por omissão; `user_ca.pem` para usar a CA privada instalada no Shelly)
 - `ZIGBEE_INTEGRATION` (`zigbee2mqtt` por predefinição; usar `zha` para ZHA)
+- `HA_LOG_VERBOSITY` (0 desligado, 1 erros, 2 informação, 3 depuração). Por omissão, o deploy de produção usa 1 e o de teste usa 3. A opção `--log-verbosity` do CLI tem precedência.
 
 Tambem podes guardar estas variaveis num ficheiro `.env` na raiz do repositorio, ou noutro caminho via `ENV_FILE=/caminho/ficheiro.env`.
 
@@ -151,6 +153,8 @@ Por defeito, o nome remoto e o nome do ficheiro sem extensao e o script fica
 configurado para arrancar automaticamente no boot do Shelly. Se ja existir um
 script remoto com o mesmo nome a correr, o comando pede confirmacao antes de o
 substituir.
+
+O deploy de produção omite os comentários iniciais do watchdog e conserva o restante código legível. Ambos os modos de deploy apresentam `mem_used`, `mem_peak` e `mem_free` no arranque quando o firmware os disponibiliza. Para recolher logs detalhados em produção, usa `HA_LOG_VERBOSITY=3`.
 
 Para arrancar agora mas nao activar o arranque automatico no boot:
 
