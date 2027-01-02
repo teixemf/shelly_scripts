@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "applications": [
+    {
+      "id": "ha_watchdog",
+      "title": "Watchdog do Home Assistant",
+      "version": "1.0.0",
+      "components": [
+        {
+          "id": "ha_watchdog",
+          "fname": "shelly_scripts/ha_watchdog.js"
+        }
+      ]
+    },
+    {
+      "id": "fechar_persiana_apos_por_do_sol",
+      "title": "Fechar persiana após o pôr do sol",
+      "version": "1.0.0",
+      "components": [
+        {
+          "id": "fechar_persiana_apos_por_do_sol",
+          "fname": "shelly_scripts/fechar_persiana_apos_por_do_sol.js"
+        }
+      ]
+    }
+  ]
+}
