@@ -1,0 +1,14 @@
+{
+  "scripts": [
+    {
+      "name": "ha_watchdog",
+      "path": "shelly_scripts/ha_watchdog.js",
+      "version": "1.0.0"
+    },
+    {
+      "name": "fechar_persiana_apos_por_do_sol",
+      "path": "shelly_scripts/fechar_persiana_apos_por_do_sol.js",
+      "version": "1.0.0"
+    }
+  ]
+}
